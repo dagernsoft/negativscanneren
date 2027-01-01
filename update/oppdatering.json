@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.2\", \"size\": 85178, \"sha256\": \"ae0be3e4e634bcfc87fd4d34fd345e29b51bc5efabf2f476cb39825f5be7eecc\", \"news\": \"\"}",
- "signature": "+dBVDVzuYNTO6hvnj9pfgOEFRoZe4YNdoLR3L7v0+brCW+31TamH6WknKqw/qFv2PvY3SmsiFSWXC0lq/USjBw=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.2.1\", \"size\": 85180, \"sha256\": \"e573729e31bb060ef5a1e5c1b5a5852f08970a443c4dae39f28c8e50e8449dc8\", \"news\": \"Dette er en prøve på automatisk oppdatering. Ellers er alt som før.\"}",
+ "signature": "IUEapfYHeYVa3mHi6TrttZhBdhd/jKv9Mi3X9oCLL0hmjffHRnn5EIA/vNL7Q0SZ8RuQDR2sDCiM28KOW+wRBQ=="
 }
