@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.2.1\", \"size\": 85180, \"sha256\": \"e573729e31bb060ef5a1e5c1b5a5852f08970a443c4dae39f28c8e50e8449dc8\", \"news\": \"Dette er en prøve på automatisk oppdatering. Ellers er alt som før.\"}",
- "signature": "IUEapfYHeYVa3mHi6TrttZhBdhd/jKv9Mi3X9oCLL0hmjffHRnn5EIA/vNL7Q0SZ8RuQDR2sDCiM28KOW+wRBQ=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.2.2\", \"size\": 85861, \"sha256\": \"ac359f7a00d6803d8600af509b85b12bce1f4f2c0bb4a9e9071f49d793e9d72e\", \"news\": \"Nytt: Programmet sier tydelig fra hvis Windows ikke lar det lagre bilder.\"}",
+ "signature": "Ugki8RTzh/9fpeN58dEb+rI7suUHIR57ZOKLghac4e+OSZDVpldndnT+xdzCuKDTT75YUMHBwNjhGbZc8TtmBA=="
 }
