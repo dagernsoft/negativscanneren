@@ -10,14 +10,16 @@ PySide6/Qt, OpenCV, NumPy, Pillow, cryptography, certifi and icons from [Lucide]
 - `app/`: the app. On the PC it is the folder `versions\<version>`.
 - `start.py`: starts the newest version that works. The automatic updates do not change it.
 - `tools/`: the installer script, the list of Windows packages, and `release.py`, which signs updates.
+- `update/`: the version that the app downloads.
 - `tests/`: tests. They and the tools expect the unpacked app in `/tmp/build`.
 
 ## Publishing an update
-1. Change `VERSION` in `app/updates.py`.
-2. Run `tools/release.py <app folder> <private key> <out folder> "Nytt: ..."`.
-3. Make a release with the tag `v<version>`, attach the two files, and mark it as a pre-release.
-4. Test it. Then untick "Set as a pre-release" and tick "Set as the latest release".
+The app reads `update/` on the `main` branch, so **everything that is merged there reaches the users**.
 
-The app only looks at the latest release, and installs only what is signed with the private key.
-That key must never be put in this repository. An update that needs new Python packages must bring
-them in its own folder, or be installed by hand.
+1. On a new branch, change `VERSION` in `app/updates.py`.
+2. Run `tools/release.py app <private key> <out folder> "Nytt: ..."`, and put the two files in `update/`.
+3. Test it, and merge the branch into `main`. The app finds it a few minutes later.
+
+The app installs only what is newer and signed with the private key. That key must never be put in
+this repository. An update that needs new Python packages must bring them in its own folder, or be
+installed by hand.

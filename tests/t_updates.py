@@ -14,7 +14,7 @@ def release(v,k=good,p=pub,out=None):
 r=release("2.3"); asked=[]
 def server(o,v="2.3",change=lambda n,d:d):
     def get(url,limit):
-        asked.append(url); n=url.split("/")[-1]; assert url in (U.SITE+"latest/download/oppdatering.json",U.SITE+f"download/v{v}/oppdatering-{v}.zip"),url
+        asked.append(url); n=url.split("/")[-1]; assert url in (U.SITE+"oppdatering.json",U.SITE+f"oppdatering-{v}.zip"),url
         return change(n,(o/n).read_bytes())
     return get
 fresh=lambda:pathlib.Path(tempfile.mkdtemp(dir=base))

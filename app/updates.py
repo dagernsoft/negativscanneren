@@ -22,7 +22,7 @@ from pathlib import Path
 
 log = logging.getLogger("negativscanneren")
 VERSION = "2.2"
-SITE = "https://github.com/dagernsoft/negativscanneren/releases/"
+SITE = "https://raw.githubusercontent.com/dagernsoft/negativscanneren/main/update/"
 # More than one key can be listed, so that a key can be replaced by an update.
 KEYS = ("PltBfDEG6nzr2Rae//5l9bSkPnmSSGaPI6Cx4xARCBI=",)
 HERE = Path(__file__).resolve().parent
@@ -90,7 +90,7 @@ def download(url, limit):
 
 def look(folder, get=download):
     """Look for a new version, and download it. True if a new one is ready for the next start."""
-    description = get(SITE + "latest/download/oppdatering.json", 100_000)
+    description = get(SITE + "oppdatering.json", 100_000)
     update = open_signed(description)
     if not wanted(update):
         log.info("Updates: %s is the newest", update["version"])
@@ -99,7 +99,7 @@ def look(folder, get=download):
     if old and old["version"] == update["version"]:
         return False
     size = min(int(update["size"]), LARGEST)
-    data = get(f"{SITE}download/v{update['version']}/{zip_name(update['version'])}", size)
+    data = get(f"{SITE}oppdatering-{update['version']}.zip", size)
     check_zip(data, update)
     folder.mkdir(parents=True, exist_ok=True)
     for name, content in (("ny.zip", data), ("ny.json", description)):
@@ -120,10 +120,6 @@ def look_later(folder, wait=8):
             log.warning("Updates: %s: %s", type(e).__name__, e)
 
     threading.Thread(target=work, daemon=True, name="updates").start()
-
-
-def zip_name(version):
-    return f"oppdatering-{version}.zip"
 
 
 def ready(folder):
