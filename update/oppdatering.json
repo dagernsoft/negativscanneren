@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.4\", \"size\": 89104, \"sha256\": \"519d94e0374e15226e458e0a80c9dcd17539c5891156a6e1e9992691291e9a6e\", \"news\": \"Nytt: Du kan melde fra om et bilde som ble rart.\"}",
- "signature": "0eoYL+SXVi9S8ss4Bpndsl7wZAmL4mhUjAoH5mNjVz4Bkk2dxAFHuSHJ7m0c6nD8YjtpZOhoe4eorw4Z1FaWAA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.5\", \"size\": 90347, \"sha256\": \"ffbe71578a4cdc46cb3ace2e8abb20d0a896268a9195b6bbe65849ca70b77b7a\", \"news\": \"Nytt: Støv og små hår fjernes bedre på svart-hvite negativer.\"}",
+ "signature": "7k7hY+yCw+z+hJwUjN7BX8pAyDa6eoIbnUKDqAE2zSV4jyE0d7CbzvYl85fIUa/oZ6wByEbJjL85rcHfUWBrBg=="
 }

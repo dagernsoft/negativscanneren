@@ -17,6 +17,7 @@ DARK = 1000        # raw values below this are the film holder or slide mount
 MAX_TRIM = 0.12    # never cut more than this from one side
 MAX_DUST = 0.06    # if "dust" covers more than this, it is not dust
 MAX_SCRATCHES = 20     # more lines than this in one picture are part of the picture
+MAX_SPECKS = 500       # the same for specks found by eye, such as glitter on water
 
 
 def find_frame(rgb, negative):
@@ -182,6 +183,88 @@ def long_scratches(picture):
     if count > MAX_SCRATCHES:
         return np.zeros((h, w), np.uint8)
     return ((near > 0) & (cv2.GaussianBlur(above, (0, 0), sigmaX=5, sigmaY=0.8) > 2)).astype(np.uint8)
+
+
+def thin_line(image):
+    """How much brighter than both its sides is a short thin line here, in any direction?"""
+    best = np.full(image.shape, -1e9, np.float32)
+    y, x = np.mgrid[-11:12, -11:12].astype(np.float32)
+    for angle in np.deg2rad(np.arange(0, 180, 15)):
+        away, near = y * np.cos(angle) - x * np.sin(angle), np.abs(x * np.cos(angle) + y * np.sin(angle)) <= 7
+        parts = ((np.abs(away) <= 0.8) & near, (away > 2.5) & (away <= 5.5) & near, (away < -2.5) & (away >= -5.5) & near)
+        on, one, other = (cv2.filter2D(image, -1, (part / part.sum()).astype(np.float32)) for part in parts)
+        best = np.maximum(best, on - np.maximum(one, other))
+    return best
+
+
+def dust_by_eye(picture):
+    """Find white dust and short hairs on a black-and-white negative, where infrared cannot help.
+
+    In lively parts, such as hair and cloth, only specks unlike anything near them are taken. A bright dot in
+    a small dark spot is the light reflected in an eye, and is left alone.
+    """
+    h, w = picture.shape[:2]
+    if w > 3600:        # extra large scan: search at half size
+        found = dust_by_eye(cv2.resize(picture, (w // 2, h // 2), interpolation=cv2.INTER_AREA))
+        return cv2.resize(found, (w, h), interpolation=cv2.INTER_NEAREST)
+    grey = picture.min(axis=2)
+    normal, values = cv2.medianBlur(grey, 21), grey.astype(np.float32)
+    soft = cv2.GaussianBlur(values, (0, 0), 0.7)
+    above = soft - normal
+    grain = cv2.medianBlur(np.clip(np.abs(above) * 8, 0, 255).astype(np.uint8), 41) / 8 * 1.48 + 0.5
+    line = thin_line(np.clip(values - normal, -60, 60))
+
+    # Where is the picture itself full of detail?
+    small = cv2.resize(cv2.GaussianBlur(values, (0, 0), 1), (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    detail = np.abs(small - cv2.GaussianBlur(small, (0, 0), 2.2))
+    detail = cv2.medianBlur(np.clip(detail * 16, 0, 255).astype(np.uint8), 31)
+    lively = cv2.resize(detail, (w, h)) > 2.2 * max(float(np.percentile(detail, 30)), 1)
+    lively = cv2.dilate(lively.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
+    if lively.mean() > 0.95:
+        return np.zeros((h, w), np.uint8)
+
+    middle, high = np.percentile(line[~lively], (50, 90))
+    step = max(float(high - middle), 0.5)
+    clear = (above > np.maximum(24, 6 * grain)) | (line > middle + 4.2 * step)
+    faint = (above > np.maximum(8, 2.8 * grain)) | ((line > middle + 2.3 * step) & (above > 1.2 * grain))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(faint.astype(np.uint8), connectivity=8)
+    area, length = stats[:, cv2.CC_STAT_AREA], np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+    in_lively = np.bincount(labels[lively], minlength=count) / area
+    maybe = (np.bincount(labels[clear], minlength=count) >= 3) & (area >= 5) & (length <= w * 0.06)
+    maybe[0] = False
+
+    dust, found = np.zeros((h, w), np.uint8), 0
+    for i in np.flatnonzero(maybe):
+        x, y, wide, high = stats[i, :4]
+        part = np.s_[max(0, y - 9) : y + high + 9, max(0, x - 9) : x + wide + 9]
+        speck = (labels[part] == i).astype(np.uint8)
+        close = cv2.dilate(speck, np.ones((5, 5), np.uint8))
+        around = soft[part][(cv2.dilate(close, np.ones((9, 9), np.uint8)) > 0) & (close == 0)]
+        if len(around) < 10:
+            continue
+        level, top = float(np.median(around)), float(np.percentile(soft[part][speck > 0], 75))
+        contrast, spread = top - level, 1.48 * float(np.median(np.abs(around - level))) + 1
+        brightest = float((around < top).mean())
+        if in_lively[i] > 0.3:
+            good = brightest > 0.995 and length[i] < 26 and contrast > max(28, 4 * spread)
+        else:
+            good = brightest > 0.96 and contrast > max(13, 2.4 * spread)
+        if good:        # where much else stands out as much, this is part of a pattern
+            area_near = np.s_[max(0, y - 60) : y + high + 60, max(0, x - 60) : x + wide + 60]
+            others = (above[area_near] > 0.5 * contrast) & (labels[area_near] != i)
+            if in_lively[i] > 0.3:
+                good = float(others.mean()) < 0.002
+            else:
+                good = float((others & ~lively[area_near]).mean()) < 0.01
+        if good and length[i] <= 20:
+            cy, cx = y + high // 2, x + wide // 2
+            usual = float(np.median(values[max(0, cy - 45) : cy + 46 : 3, max(0, cx - 45) : cx + 46 : 3]))
+            good = level >= min((0.85 if in_lively[i] > 0.3 else 0.68) * usual, usual - 18)
+        if good:
+            dust[part] |= speck
+            found += 1
+    log.info("Dust found by eye: %d%s", found, ", too much to be dust" if found > MAX_SPECKS else "")
+    return dust if found <= MAX_SPECKS else np.zeros((h, w), np.uint8)
 
 
 def fill(picture, dust, negative, holes=None):
@@ -392,7 +475,7 @@ def develop_both(scan, negative):
             log.info("White specks: %.3f%%", specks.mean() * 100)
             dust |= specks
             if is_black_and_white(picture, rgb, negative):
-                dust |= long_scratches(picture)
+                dust |= long_scratches(picture) | dust_by_eye(picture)
         picture = fill(picture, dust, negative, holes)
     if is_black_and_white(picture, rgb, negative):
         picture, original = to_grey(picture), to_grey(original)
