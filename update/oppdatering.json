@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.6\", \"size\": 95269, \"sha256\": \"da80297aa4809fb3ba6883a167c018cb105b2ac659a36fc1d7b3f87bb77d253f\", \"news\": \"Nytt: Mens neste bilde skannes, kan du svare på hvem, hvor og når, gi reisen et navn og skrive noen ord om bildet.\"}",
- "signature": "cQswgmOOiHzTtFtybZFIanTBfinL2YZEM5qrV6sdI9dvBcwZplZQin3gM0g7vPVr2DHaq9pegRgHmvA1ClXACg=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.7\", \"size\": 119747, \"sha256\": \"2aaf1efc6beab67c301451bf2899ce7cc94d3c30935efab2f961c8daf1610ea0\", \"news\": \"Nytt: I «Finn bilder» kan du se bildene store, slette bilder og sortere dem i bøker med kapitler og historier.\"}",
+ "signature": "dHWVHJyCCUnz906SEIkks12vtVeocQhBxCW35TbTtX94BjbeXnYw6pc1FoquvqOmyD65B7J3B59aPgJ5HX6mBg=="
 }

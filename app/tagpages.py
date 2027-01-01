@@ -1,23 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The screens for tagging pictures and for finding them again."""
+"""The screen for changing the tags of pictures, and the parts it shares with the other screens."""
 from pathlib import Path
 
-from PySide6.QtCore import QSize, QStringListModel, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QGridLayout, QHBoxLayout,
+from PySide6.QtCore import QSize, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QImageReader, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-import logging
-
-import tags
-from tags import KINDS, tidy, tidy_text
+from tags import KINDS, tidy_text
 from widgets import button
 
-log = logging.getLogger("negativscanneren")
-
 DECADES = (1940, 1950, 1960, 1970, 1980, 1990, 2000)
-MOST = 200      # pictures shown at once
 
 
 class Choice(QWidget):
@@ -148,11 +142,11 @@ class Pictures(QListWidget):
         self.timer = QTimer(self, interval=0)
         self.timer.timeout.connect(self._load_one)
 
-    def show_files(self, paths):
+    def show_files(self, paths, name=lambda path: path.stem):
         self.clear()
         self.waiting = []
         for path in paths:
-            item = QListWidgetItem(self.blank, path.stem)
+            item = QListWidgetItem(self.blank, name(path))
             item.setData(Qt.UserRole, str(path))
             self.addItem(item)
             self.waiting.append(item)
@@ -352,114 +346,3 @@ class TagPage(QWidget):
             self.show_step(self.steps.currentIndex() + 1)
         elif self.save():
             self.closed.emit()
-
-
-class FindPage(QWidget):
-    """All the pictures, with search."""
-    closed = Signal()
-    edit_tags = Signal(list)
-
-    def __init__(self, library):
-        super().__init__()
-        self.library = library
-        self.text = QLineEdit(placeholderText="Søk etter navn, sted, tur eller noe du har skrevet", clearButtonEnabled=True)
-        self.text.setMinimumHeight(50)
-        self.words = QStringListModel(self)
-        completer = QCompleter(self.words, self, caseSensitivity=Qt.CaseInsensitive)
-        completer.setFilterMode(Qt.MatchContains)
-        self.text.setCompleter(completer)
-        self.period = QComboBox()
-        self.period.setMinimumSize(180, 50)
-        self.period.addItem("Alle år", None)
-        for d in DECADES:
-            self.period.addItem(f"{d}-årene", d)
-        self.period.addItem("Ukjent år", 0)
-        self.kind = Choice([(k, k) for k in KINDS], 3)
-        self.pause = QTimer(self, interval=300, singleShot=True)
-        self.pause.timeout.connect(self.search)
-        self.text.textChanged.connect(lambda: self.pause.start())
-        self.period.currentIndexChanged.connect(lambda: self.search())
-        self.kind.changed.connect(self.search)
-        self.result = QLabel()
-        self.pictures = Pictures(150)
-        self.pictures.itemDoubleClicked.connect(lambda _: self.open())
-        self.pictures.itemSelectionChanged.connect(self.selection_changed)
-        self.open_button = button("Åpne bildet", self.open, "picture", "small")
-        self.tag_button = button("Endre merking", lambda: self.edit_tags.emit(self.pictures.chosen()), "tag", "small")
-        self.flip_button = button("Speilvend", self.flip, "mirror", "small")
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        top.addWidget(self.text, 1)
-        top.addWidget(self.period)
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
-        for b in (button("Tilbake", self.closed.emit, "back", "small"), self.open_button, self.tag_button,
-                  self.flip_button, button("Åpne mappen", self.open_folder, "folder", "small")):
-            bottom.addWidget(b, 1)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(top)
-        layout.addWidget(self.kind)
-        layout.addWidget(self.result)
-        layout.addWidget(self.pictures, 1)
-        layout.addLayout(bottom)
-
-    def start(self, clear=True):
-        self.library.refresh()
-        self.words.setStringList([w for f in ("people", "place", "trip", "company", "keywords") for w in self.library.used(f)])
-        self.kind.show_options(kind_options(self.library, self.kind.value or ""))
-        if clear:
-            for w in (self.text, self.period):
-                w.blockSignals(True)
-            self.text.clear()
-            self.period.setCurrentIndex(0)
-            self.kind.set(None)
-            for w in (self.text, self.period):
-                w.blockSignals(False)
-        self.search()
-
-    def search(self):
-        self.pause.stop()
-        found = self.library.find(tidy(self.text.text()), self.kind.value or "", self.period.currentData())
-        if not found:
-            text = "Fant ingen bilder."
-        elif len(found) > MOST:
-            text = f"Fant {len(found)} bilder. Her er de {MOST} nyeste. Søk for å finne resten."
-        else:
-            text = "Fant 1 bilde." if len(found) == 1 else f"Fant {len(found)} bilder."
-        self.result.setText(text)
-        self.pictures.show_files(found[:MOST])
-        self.selection_changed()
-
-    def selection_changed(self):
-        n = len(self.pictures.selectedItems())
-        self.open_button.setEnabled(n == 1)
-        self.tag_button.setEnabled(n > 0)
-        self.flip_button.setEnabled(n > 0)
-
-    def flip(self):
-        """Mirror the chosen pictures, and keep them chosen."""
-        chosen, failed = self.pictures.chosen(), 0
-        for path in chosen:
-            try:
-                tags.mirror(path)
-            except (OSError, ValueError):
-                log.exception("Could not mirror %s", path.name)
-                failed += 1
-        self.library.refresh()
-        self.search()
-        for i in range(self.pictures.count()):
-            item = self.pictures.item(i)
-            item.setSelected(Path(item.data(Qt.UserRole)) in chosen)
-        if failed:
-            self.result.setText("Noen bilder ble ikke snudd. Er de åpne i et annet program?")
-
-    def open(self):
-        for path in self.pictures.chosen()[:1]:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-
-    def open_folder(self):
-        chosen = self.pictures.chosen()
-        folder = chosen[0].parent if chosen else self.library.root
-        folder.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

@@ -24,9 +24,7 @@ Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
 
 Ligner et bilde på et som nettopp er skannet, spør programmet om kassetten er flyttet.
 
-Trykk «Finn bilder» for å søke etter merkingen, eller for å endre den. Der kan du
-også legge til firma, stikkord, og om det var tidlig eller sent i tiåret, og snu
-bilder med «Speilvend».
+Trykk «Finn bilder» for å se, søke i og sortere bildene. Se FINN BILDER OG BØKER under.
 Merkingen lagres inni hvert bilde og følger med når bildet kopieres.
 
 Hvert bilde lagres med en gang, i mappen Bilder > Negativscanneren > dagens dato.
@@ -41,6 +39,19 @@ SE PÅ OG ENDRE BILDET
 - «Angre» tar bort den siste endringen.
 - «Forkast» legger bildet i papirkurven. «Angre» henter det tilbake til neste
   skanning. Etter det ligger det fortsatt i papirkurven i Windows.
+
+FINN BILDER OG BØKER
+Trykk på et bilde for å se det stort. Der kan du bla videre, endre merkingen, snu det
+med «Speilvend», legge det i en bok eller slette det. Trykk «Velg flere» for å gjøre det
+samme med flere bilder på en gang. Under «Endre merking» kan du også legge til firma,
+stikkord, og om det var tidlig eller sent i tiåret.
+- Slettede bilder havner i papirkurven i Windows. «Angre» henter dem tilbake med en gang.
+- Under «Bøker» lager du en bok og gir den et navn, eller lager den av en tur. Så viser
+  programmet ett bilde om gangen, og du svarer ja eller nei. Du kan ta en pause når du vil.
+- Inne i boka flytter du bildene dit du vil ha dem, og legger inn kapitler og historier.
+  Trykk «Ferdig sortert» når du er fornøyd.
+- Et bilde kan ligge i flere bøker. «Ta ut av boka» sletter aldri bildet.
+Bøkene lagres i filen Bøker.json i mappen Bilder > Negativscanneren. La den ligge der.
 
 MELD FRA OM ET BILDE
 Ble et bilde rart, trykk «Meld fra om bildet» før du velger «Behold» eller «Forkast».

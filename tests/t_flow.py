@@ -101,7 +101,7 @@ press(w.move_page.right); shot("end"); press(w.talk_page.go); assert w.pages.cur
 w.show_find(); f=w.find_page; names=[b.text() for b in f.kind.buttons.values()]; assert "Utsikt" in names,names
 f.text.setText("nordkapp kari"); f.search(); assert f.pictures.count()==2; f.text.setText("kjørte fast"); f.search(); assert f.pictures.count()==1
 if out: q.processEvents(); w.grab().save(f"{out}/f_find.png")
-p=f.pictures; p.selectAll(); w.change_tags(p.chosen()); g=w.tag_page; assert g.fields["people"].value()==("Kari","Per & Pål") and "«bilen»" in g.text.toPlainText()
+f.show_grid(multi=True); p=f.pictures; p.selectAll(); w.change_tags(p.chosen()); g=w.tag_page; assert g.fields["people"].value()==("Kari","Per & Pål") and "«bilen»" in g.text.toPlainText()
 for i in range(3):
     q.processEvents(); assert w.height()<=int(os.environ.get("H",700)),w.size(); w.grab().save(f"{out}/f_tags{i}.png") if out else None
     if i==1: g.text.setPlainText("Ny tekst")

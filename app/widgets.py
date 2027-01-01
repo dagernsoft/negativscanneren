@@ -51,6 +51,13 @@ QComboBox::drop-down { border: none; width: 34px; }
 QComboBox::down-arrow { image: url(icons:down.png); width: 20px; height: 20px; }
 QListWidget { background: #ffffff; border: 1px solid #cfcfcf; border-radius: 10px; font-size: 15px; }
 QListWidget::item:selected { background: #dcdcdc; color: #1a1a1a; border-radius: 6px; }
+QToolButton#book { font-size: 20px; border-radius: 10px; padding: 12px; }
+QPushButton#tab { padding: 6px 20px; }
+QPushButton#tab:checked { background: #1a1a1a; border-color: #1a1a1a; color: #ffffff; }
+QFrame#notice, QFrame#notice QLabel { background: #1a1a1a; color: #ffffff; font-size: 19px; }
+QFrame#notice { border-radius: 12px; }
+QFrame#notice QPushButton { color: #1a1a1a; padding: 4px 16px; }
+QScrollArea { border: none; }
 QCheckBox { spacing: 12px; padding: 5px; }
 QCheckBox::indicator { width: 28px; height: 28px; border: 1px solid #6a6a6a; border-radius: 7px; background: #ffffff; }
 QCheckBox::indicator:checked { background: #1a1a1a; border-color: #1a1a1a; image: url(icons:done-white.png); }

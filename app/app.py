@@ -19,9 +19,11 @@ import reports
 import tags
 import updates
 from asking import AskPage
+from books import Bin, Books
+from finding import FindPage
 from scanning import NOT_FOUND, ScannerWorker
 from steps import Cassette, RowBar, ScanPicture, StepPage
-from tagpages import FindPage, TagPage
+from tagpages import TagPage
 from tags import Library
 from widgets import STYLE, GoButton, Preview, button
 
@@ -97,7 +99,8 @@ class Window(QWidget):
         self.pages.addWidget(self._start_page())
         self.pages.addWidget(self._work_page())
         self.tag_page = TagPage(self.library)
-        self.find_page = FindPage(self.library)
+        self.find_page = FindPage(self.library, Books(self.root, self.data),
+                                  Bin(lambda path: recycle(path), self.data / "angre"))
         self.pages.addWidget(self.tag_page)
         self.pages.addWidget(self.find_page)
         self.tag_page.closed.connect(self.back_to_find)
@@ -960,7 +963,7 @@ class Window(QWidget):
         self.pages.setCurrentWidget(self.tag_page)
 
     def back_to_find(self):
-        self.find_page.start(clear=False)
+        self.find_page.resume()
         self.pages.setCurrentWidget(self.find_page)
 
     def closeEvent(self, event):
@@ -969,6 +972,7 @@ class Window(QWidget):
             self.save_answers(self.ask_page.so_far())
         if self.pages.currentWidget() is self.tag_page:
             self.tag_page.save()
+        self.find_page.leave()
         if self.reporting:
             self.reporting.join(60)      # finish the report first
         self.search.stop()
