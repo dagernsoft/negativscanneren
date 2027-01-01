@@ -79,6 +79,7 @@ class Window(QWidget):
         self.restart = False     # start again after closing, with another version
         self.root = Path(root)
         self.negative = True
+        self.long_slides = False
         self.scanning = False
         self.saved = []          # pictures kept from this row
         self.row = {}            # number in the cassette -> small picture, or None if it was skipped
@@ -225,7 +226,7 @@ class Window(QWidget):
         self.ask_page.done.connect(self.answered)
         self.ask_page.back_out.connect(self.before_questions)
         self.ask_page.stop_scan.connect(self.stop_scan)
-        self.ask_page.changed.connect(self.step_changed)
+        self.ask_page.changed.connect(self.question_changed)
         return self.ask_page
 
     def _scanning_page(self):
@@ -507,12 +508,22 @@ class Window(QWidget):
     def step_changed(self):
         self.changed_at = time.monotonic()
 
+    def question_changed(self):
+        self.step_changed()
+        if self.asking and self.steps.currentWidget() is self.ask_page:
+            self.step_name = self.question_name()
+            self.screen_changed()
+
+    def question_name(self):
+        """The question with two pictures has its own help."""
+        return "together" if self.ask_page.key == "together" else "ask"
+
     def show_step(self, page, boxes=True, name=""):
         """name is for the help, and is not needed for the pages that always show the same."""
         self.step_changed()
         if page is self.picture_page:
             name = "keep" if self.sides.currentWidget() is self.keep_side else "twice"
-        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: "ask"}.get(page, "")
+        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: self.question_name()}.get(page, "")
         self.pages.setCurrentIndex(1)
         self.steps.setCurrentWidget(page)
         self.top.setVisible(boxes or self.step_name in SCREENS)
@@ -537,6 +548,7 @@ class Window(QWidget):
             self.show_step(self.talk_page, boxes=False)
             return
         self.negative = negative
+        self.long_slides = False     # slides in the cassette with six places
         self.library.refresh()      # the names and places for the questions
         self.looks = {}
         self.new_row()
@@ -547,6 +559,7 @@ class Window(QWidget):
         self.saved, self.row, self.looks = [], {}, {}
         self.slot, self.length = 1, 4
         self.not_kept()
+        self.ask_page.new_cassette()
         self.mirror = False
         self.result = self.path = None
         self.reset_changes()
@@ -555,10 +568,10 @@ class Window(QWidget):
         """Ask for the cassette to be moved to the next picture, or put in."""
         n = self.slot
         first = n == 1
-        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
+        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative, self.long_slides)
         what = "filmen" if self.negative else "lysbildene"
-        change = f"Bytt til kassetten for {'negativer' if self.negative else 'lysbilder'}. " if switched else ""
-        can_go_back = self.result is not None and self.result_slot == n - 1
+        change = "" if not switched else "Bytt til kassetten for negativer. " if self.negative else "Sett lysbildene i kassetten. "
+        can_go_back = self.result is not None and self.result_slot == n - 1 and (self.pending or self.discarded)
         self.move_page.fill(
             "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
             f"{change}Den blanke siden av {what} skal ligge opp." if first else "",
@@ -757,8 +770,7 @@ class Window(QWidget):
         if not saved and self.ask_page.error.isHidden():
             self.ask_page.say("Svarene ble ikke lagret. Er bildet åpent i et annet program? Prøv igjen.")
             return          # the second time, go on without them
-        self.ask_page.last = dict(answers)
-        self.ask_page.forget()
+        self.ask_page.finished()
         self.pending, self.asking = None, False
         then, self.waiting = self.waiting, None
         if then:
@@ -960,6 +972,7 @@ class Window(QWidget):
     def longer(self):
         self.length += 1
         self.slot = self.length
+        self.long_slides = not self.negative
         self.show_move()
 
     def finish_row(self):
@@ -973,11 +986,15 @@ class Window(QWidget):
 
     def show_new(self, failed=False):
         n = self.slot if self.slot in self.row else max(1, self.slot - 1)     # where the cassette is now
-        self.cassette.show_move("new", self.row, n, self.length, self.negative)
+        self.cassette.show_move("new", self.row, n, self.length, self.negative, self.long_slides)
+        # Negatives were asked about this before the row was finished. Slides are mostly four at a time,
+        # so there it is only a button, and not one more question.
+        more = not self.negative and self.slot == self.length < 6 and self.slot in self.looks
         what = ("Raden er lagret. Sett inn neste rad" if self.negative else "Bildene er lagret. Sett inn nye lysbilder"
                 ) if self.saved else "Sett inn neste rad" if self.negative else "Sett inn nye lysbilder"
         self.move_page.fill(
             what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
+            other=(f"Gå videre til bilde {n + 1} i samme kassett", self.longer) if more else None,
             go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
             left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
                   lambda: self.begin(not self.negative, switched=True)),

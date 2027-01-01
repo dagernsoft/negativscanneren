@@ -118,11 +118,14 @@ class Cassette(Moving):
         self.setMinimumSize(560, 170)
         self.show_move("insert", {}, 1, 4, True)
 
-    def show_move(self, kind, row, slot, length, film):
-        """kind is insert, move (to slot from the one before) or new (change the film)."""
+    def show_move(self, kind, row, slot, length, film, strip=False):
+        """kind is insert, move (to slot from the one before) or new (change the film).
+
+        strip is for slides that lie in the cassette with six places, as film without mounts."""
         self.kind, self.row, self.slot, self.length, self.film = kind, dict(row), slot, length, film
-        self.places = 6 if film else 4
-        self.pitch = 100 if film else 122
+        self.strip = film or strip
+        self.places = 6 if self.strip else 4
+        self.pitch = 100 if self.strip else 122
         self.clock.start()
         self.update()
 
@@ -175,7 +178,7 @@ class Cassette(Moving):
         half = self.pitch / 2
         for n in range(1, now["length"] + 1):
             x = self.centre(n)
-            if self.film:
+            if self.strip:
                 p.fillRect(QRectF(x - half, self.TOP - 12, self.pitch, 90), QColor("#6b4a35"))
                 p.setPen(QPen(Qt.white, 4))
                 for k in range(5):

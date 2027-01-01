@@ -43,6 +43,15 @@ def through(w,name,mode,titles=None):
     if titles is not None: assert got==titles,got
     until(lambda:not t.isVisible()); return got
 def auto(w,name,mode,titles=None): until(lambda:w.tour.running()); return through(w,name,mode,titles)
+def skip():
+    """Knows nothing. The questions with two pictures are explained the first time."""
+    page=k.photo.pixmap
+    while w.asking and k.photo.pixmap is page:
+        if k.key=="together":
+            if "together" not in seen_screens: auto(w,"together","first")
+            k.buttons[1].click()
+        else: k.unknown.click()
+        q.processEvents()
 def quiet(w): settle(.25); assert not w.tour.running(),(w.tour.screen_,w.tour.mode)
 def help_(w): b=next(b for b in w.findChildren(QPushButton) if b.isVisible() and b.text().strip()=="Hjelp"); QTest.mouseClick(b,Qt.LeftButton); q.processEvents()
 
@@ -64,10 +73,10 @@ finish(w,made(1)); assert not t.running(); auto(w,"keep","first"); w.edit_button
 w.yes_button.click(); auto(w,"move","first"); w.move_page.go.click(); auto(w,"ask","first")
 # the questions wait, also when the scan is finished below the help
 help_(w); assert t.screen_=="ask"; finish(w,made(2)); settle(.4); assert t.running() and w.asking; got=through(w,"ask","help"); assert "Skanneren jobber imens" in got
-k.nobody.click(); quiet(w); help_(w); through(w,"ask","help"); [k.unknown.click() for _ in range(4)]; quiet(w); assert w.sides.currentWidget() is w.keep_side
+k.nobody.click(); quiet(w); help_(w); through(w,"ask","help"); skip(); quiet(w); assert w.sides.currentWidget() is w.keep_side
 w.discard_button.click(); auto(w,"discarded","first"); w.talk_page.other.click(); quiet(w); w.move_page.go.click(); quiet(w); help_(w); through(w,"scanning","help"); finish(w,made(1)); quiet(w); help_(w); through(w,"twice","help")
-w.twice_new.click(); w.yes_button.click(); w.move_page.go.click(); quiet(w); finish(w,made(4)); [k.unknown.click() for _ in range(5)]; quiet(w); w.yes_button.click(); auto(w,"full","first")
-w.talk_page.go.click(); quiet(w); assert w.asking; [k.unknown.click() for _ in range(5)]; auto(w,"new","first"); w.move_page.right.click(); quiet(w); assert not w.top.isVisible()
+w.twice_new.click(); w.yes_button.click(); w.move_page.go.click(); quiet(w); finish(w,made(4)); skip(); quiet(w); w.yes_button.click(); auto(w,"full","first")
+w.talk_page.go.click(); quiet(w); assert w.asking; skip(); auto(w,"new","first"); w.move_page.right.click(); quiet(w); assert not w.top.isVisible()
 w.close()
 
 # ---- one who used it before: only what is new ----
@@ -79,6 +88,13 @@ f.show_large(f.found[0]); auto(w,"large","news"); f.step(1); quiet(w); w.change_
 f.show_shelf(); auto(w,"shelf","news"); f.show_new([]); quiet(w); assert not f.help_button.isVisible(); f.make_book("Portugal 1987"); auto(w,"one","news"); f.answer(True); f.answer(True); f.show_book(0); auto(w,"inside","news")
 f.inside.view.pick(0); quiet(w); help_(w); got=through(w,"inside","help"); assert "Flytt" in got; f.show_shelf(); quiet(w); help_(w); assert "Bøkene dine" in through(w,"shelf","help")
 w.close(); w=window(base); quiet(w); w.close()
+# 2.10 after 2.8: told about more than four slides only when that button is there
+later=new(); (later/"data").mkdir(); (later/"data/hjelp.json").write_text(json.dumps({"before":"2.5","screens":{n:"2.8" for n in tour.SCREENS}})); w=window(later,1); quiet(w)
+w.begin(True); w.show_new(); quiet(w); w.begin(False); w.slot=4; w.looks={4:None}; w.show_new(); auto(w,"new","news",["Flere enn fire lysbilder?"]); w.show_new(); quiet(w); w.close()
+# 2.11 after 2.8: the new way to answer
+later=new(); (later/"data").mkdir(); (later/"data/hjelp.json").write_text(json.dumps({"before":"2.5","screens":{n:"2.8" for n in tour.SCREENS if n!="together"}})); w=window(later,1); k=w.ask_page; w.PAUSE=0
+w.begin(True); w.move_page.go.click(); finish(w,made(1)); w.yes_button.click(); w.move_page.go.click(); auto(w,"ask","news",["Svar du har brukt før"]); k.nobody.click(); [k.unknown.click() for _ in range(4)]; quiet(w)
+finish(w,made(2)); w.yes_button.click(); w.move_page.go.click(); quiet(w); k.nobody.click(); auto(w,"together","news",["To bilder ved siden av hverandre"]); k.buttons[0].click(); quiet(w); assert k.key=="text"; w.close()
 # the next version tells only about itself. Skipping counts as seen, and being interrupted does not
 updates.VERSION="99.0"; tour.SCREENS["start"].append(tour.Step(lambda w:w.clean,"Ny ting","Noe nytt.","99.0")); tour.SCREENS["start"][1].since="99.0"
 w=window(base); until(lambda:w.tour.running()); assert [s.title for s in w.tour.steps]==["Programmet er oppdatert","Ny ting"]; w.show_find(); quiet(w); w.show_start(); until(lambda:w.tour.running()); QTest.mouseClick(w.tour.skip,Qt.LeftButton); quiet(w); w.show_start(); quiet(w); w.close()

@@ -13,14 +13,16 @@ Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
 5. Flytt kassetten ett hakk, slik tegningen viser, og trykk på den grønne knappen.
 6. Mens neste bilde skannes, svarer du på noen spørsmål om bildet du nettopp beholdt:
    hvem, hvor, når og hva slags bilde det er. Er det fra en reise, kan du gi turen et navn.
-   Til slutt kan du skrive noen ord om bildet. «Samme som forrige» gjentar det forrige
-   svaret, og «Vet ikke» er også et svar. Ta den tiden du trenger: er skanningen ferdig
-   først, venter det nye bildet på deg.
+   Til slutt kan du skrive noen ord om bildet. «Vet ikke» er også et svar.
+   Fra bilde 2 i kassetten ser du det forrige bildet ved siden av. Hører de sammen,
+   trykker du «Ja», og slipper å svare på sted, tid og tur en gang til.
+   Ta den tiden du trenger: er skanningen ferdig først, venter det nye bildet på deg.
 7. Etter fire bilder spør programmet om raden er ferdig. Er raden kortere, trykk
    «Det er ikke flere bilder på raden». Er den lengre, trykk «Ja, skann ett bilde til».
 8. Spørsmålene om det siste bildet på raden kommer med en gang raden er ferdig.
 9. Sett inn neste rad, eller trykk «Avslutt for i dag». Her kan du også bytte
-   mellom negativer og lysbilder.
+   mellom negativer og lysbilder. Ligger det mer enn fire lysbilder i kassetten,
+   trykker du «Gå videre til bilde 5 i samme kassett».
 
 Ligner et bilde på et som nettopp er skannet, spør programmet om kassetten er flyttet.
 
