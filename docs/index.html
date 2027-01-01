@@ -53,12 +53,27 @@ const p=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(p);gl.vertexAttr
 gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
 for(const [k,v] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[v]);
 const U=n=>gl.getUniformLocation(pr,n);
+// Kameraet zoomer selv hvis det kan; ellers zoomer vi i bildet
+let track=null, hw=1, zoomMax=0;
+const soft=()=>+$('zoom').value/hw;
+let zoomBusy=false;
+async function setZoom(){
+  if(!zoomMax||zoomBusy)return;
+  zoomBusy=true;
+  let z;
+  do{z=Math.min(+$('zoom').value,zoomMax);
+    try{await track.applyConstraints({advanced:[{zoom:z}]});hw=z}catch(e){zoomMax=0;hw=1;break}
+  }while(z!==Math.min(+$('zoom').value,zoomMax));
+  zoomBusy=false;
+}
+$('zoom').addEventListener('input',setZoom);
+const next=()=>video.requestVideoFrameCallback?video.requestVideoFrameCallback(draw):requestAnimationFrame(draw);
 let lo=[0.5,1,1.5], hi=[2.5,3,3.5], bw=0, rot=0, locked=false, measured=false, last=0, running=false;
 const small=document.createElement('canvas');small.width=small.height=100;
 const sx=small.getContext('2d',{willReadFrequently:true});
 // Måler lyseste og mørkeste del av filmen midt i bildet (ikke den svarte holderen)
 function measure(){
-  const z=+$('zoom').value, w=video.videoWidth/z*0.75, h=video.videoHeight/z*0.75;
+  const z=soft(), w=video.videoWidth/z*0.75, h=video.videoHeight/z*0.75;
   sx.drawImage(video,(video.videoWidth-w)/2,(video.videoHeight-h)/2,w,h,0,0,100,100);
   const d=sx.getImageData(0,0,100,100).data, ch=[[],[],[]];
   for(let i=0;i<d.length;i+=4){
@@ -67,7 +82,7 @@ function measure(){
     for(let k=0;k<3;k++)ch[k].push(-Math.log(Math.max(Math.pow(d[i+k]/255,2.2),0.002)));
   }
   if(ch[0].length<500)return;
-  const a=measured?0.4:1;
+  const a=measured?0.6:1;
   ch.forEach((v,k)=>{
     v.sort((x,y)=>x-y);
     const l=v[Math.floor(v.length*0.01)], u=Math.max(v[Math.floor(v.length*0.99)],l+0.5);
@@ -79,23 +94,25 @@ function draw(now){
   if(video.readyState>=2){
     const vw=video.videoWidth, vh=video.videoHeight, cw=rot%2?vh:vw, chh=rot%2?vw:vh;
     if(c.width!==cw||c.height!==chh){c.width=cw;c.height=chh}
-    if(!locked&&!(now-last<300)){last=now;measure()}
+    if(!locked&&!(now-last<700)){last=now;measure()}
     gl.viewport(0,0,c.width,c.height);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);
     const co=[1,0,-1,0][rot], si=[0,1,0,-1][rot];
     gl.uniformMatrix2fv(U('rot'),false,[co,si,-si,co]);
     gl.uniform3fv(U('lo'),lo);gl.uniform3fv(U('hi'),hi);
-    gl.uniform1f(U('zoom'),+$('zoom').value);gl.uniform1f(U('light'),+$('light').value);
+    gl.uniform1f(U('zoom'),soft());gl.uniform1f(U('light'),+$('light').value);
     gl.uniform1f(U('warm'),+$('warm').value);gl.uniform1f(U('bw'),bw);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
-  requestAnimationFrame(draw);
+  next();
 }
 $('start').onclick=async()=>{
   if(running)return;
   try{
-    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:3840},height:{ideal:2160}}});
-    await video.play();running=true;requestAnimationFrame(draw);$('start').textContent='Kamera på';
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+    await video.play();running=true;
+    track=video.srcObject.getVideoTracks()[0];
+    zoomMax=track.getCapabilities?.().zoom?.max||0;setZoom();next();$('start').textContent='Kamera på';
     navigator.wakeLock?.request('screen').catch(()=>{});
     say('Legg ett bilde midt på skjermen. Fargene justeres av seg selv.',6000);
   }catch(e){say('Fikk ikke startet kameraet. Sjekk at nettleseren har lov til å bruke det.')}
