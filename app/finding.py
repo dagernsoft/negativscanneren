@@ -78,6 +78,8 @@ def scroller(inside):
 class FindPage(QWidget):
     closed = Signal()
     edit_tags = Signal(list)
+    shown = Signal()            # another screen came up
+    help = Signal()
     PAUSE = 0.4     # seconds before a new screen takes clicks, so that a double-click counts as one
 
     def __init__(self, library, books, bin_):
@@ -145,12 +147,14 @@ class FindPage(QWidget):
         self.delete_button = self.button("Slett", lambda: self.delete(self.pictures.chosen()), "discard")
         self.put_button = self.button("Legg i en bok", lambda: self.show_which(self.pictures.chosen()), "book")
         self.multi_buttons = (self.flip_button, self.tag_button, self.delete_button, self.put_button)
+        self.help_button = self.button("Hjelp", self.help.emit, "help")
         foot = QWidget()
         foot.setFixedHeight(54)
         layout = QHBoxLayout(foot)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         layout.addWidget(self.back)
+        layout.addWidget(self.help_button)
         layout.addStretch(1)
         layout.addWidget(self.notice, 50)
         layout.addWidget(self.chosen_text, 50)
@@ -202,8 +206,11 @@ class FindPage(QWidget):
         self.pictures.itemSelectionChanged.connect(self.selection_changed)
         self.multi_button = self.button("Velg flere", lambda: self.show_grid(multi=True), "done")
         top = self._tabs(books=False)
-        top.addWidget(self.button("Åpne mappen", lambda: self.open_folder(self.library.root), "folder"))
+        self.folder_button = self.button("Åpne mappen", lambda: self.open_folder(self.library.root), "folder")
+        top.addWidget(self.folder_button)
         top.addWidget(self.multi_button)
+        self.multi_help = self.button("Hjelp", self.help.emit, "help")      # there is no room for it below
+        top.addWidget(self.multi_help)
         search = QHBoxLayout()
         search.setSpacing(12)
         search.addWidget(self.text, 1)
@@ -248,12 +255,12 @@ class FindPage(QWidget):
         self.about = QLabel(objectName="small", wordWrap=True, textFormat=Qt.PlainText)
         self.newer = self.button("Forrige", lambda: self.step(-1), "back")
         self.older = self.button("Neste", lambda: self.step(1), "forward")
+        self.large_put = self.button("Legg i en bok", lambda: self.show_which([self.current]), "book-white", "next", 66)
+        self.large_tag = self.button("Endre merking", lambda: self.edit_tags.emit([self.current]), "tag")
+        self.large_flip = self.button("Speilvend", self.flip_current, "mirror")
+        self.large_delete = self.button("Slett bildet", lambda: self.delete([self.current]), "discard")
         return self._side(
-            self.view, self.name, self.about,
-            self.button("Legg i en bok", lambda: self.show_which([self.current]), "book-white", "next", 66),
-            self.button("Endre merking", lambda: self.edit_tags.emit([self.current]), "tag"),
-            self.button("Speilvend", self.flip_current, "mirror"),
-            self.button("Slett bildet", lambda: self.delete([self.current]), "discard"),
+            self.view, self.name, self.about, self.large_put, self.large_tag, self.large_flip, self.large_delete,
             None, self.button("Åpne mappen", lambda: self.open_folder(self.current.parent), "folder"),
             (self.newer, self.older))
 
@@ -360,9 +367,20 @@ class FindPage(QWidget):
         self.back.setText(f"  {text}")
         self.say("")
         multi = page is self.grid and self.choosing()
-        for w in (*self.multi_buttons, self.chosen_text):
-            w.setVisible(multi)
+        showing = [(self.help_button, bool(self.screen_name(page)) and not multi), (self.multi_help, multi),
+                   *((w, multi) for w in (*self.multi_buttons, self.chosen_text))]
+        # Hide before showing, because the window would grow if all of them were there at once.
+        for w, on in sorted(showing, key=lambda s: s[1]):
+            w.setVisible(on)
         self.pages.setCurrentWidget(page)
+        self.shown.emit()
+
+    def screen_name(self, page=None):
+        """The name that this screen has in tour.py. Empty for the simple questions."""
+        page = page or self.pages.currentWidget()
+        if page is self.grid:
+            return "multi" if self.choosing() else "grid"
+        return {self.large: "large", self.shelf: "shelf", self.one: "one", self.inside: "inside"}.get(page, "")
 
     def say(self, text, undo=None):
         """Tell what has happened, with Angre if it can be undone."""
@@ -569,6 +587,7 @@ class FindPage(QWidget):
 
     def show_shelf(self):
         self.empty(self.cards)
+        self.book_cards = []
         width, columns = 245, max(3, (self.width() + 10) // 265)
         for n, book in enumerate(self.books.books):
             pictures = self.books.pictures(book)
@@ -579,10 +598,12 @@ class FindPage(QWidget):
             b.setFixedSize(width, 240)
             b.clicked.connect(self.press(lambda n=n: self.show_book(n)))
             self.cards.addWidget(b, n // columns, n % columns)
+            self.book_cards.append(b)
         b = QToolButton(objectName="book", text="Ny bok", icon=QIcon("icons:plus.png"), iconSize=QSize(40, 40),
                         toolButtonStyle=Qt.ToolButtonTextUnderIcon)
         b.setFixedSize(width, 240)
         b.clicked.connect(self.press(lambda: self.show_new([])))
+        self.new_card = b
         n = len(self.books.books)
         self.cards.addWidget(b, n // columns, n % columns)
         self.cards.setColumnStretch(columns, 1)

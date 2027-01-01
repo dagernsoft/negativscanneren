@@ -173,6 +173,7 @@ class Pictures(QListWidget):
 class TagPage(QWidget):
     """All the tags of pictures chosen in the search."""
     closed = Signal()
+    help = Signal()
 
     def __init__(self, library):
         super().__init__()
@@ -187,7 +188,10 @@ class TagPage(QWidget):
         left = QVBoxLayout()
         left.addWidget(self.info)
         left.addWidget(self.pictures, 1)
-        left.addWidget(self.all_button)
+        below = QHBoxLayout()
+        below.addWidget(button("Hjelp", self.help.emit, "help"), 0, Qt.AlignLeft)
+        below.addWidget(self.all_button, 1)
+        left.addLayout(below)
 
         self.kind = Choice([(k, k) for k in KINDS], 3)
         self.fields = {

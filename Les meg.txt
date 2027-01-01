@@ -40,6 +40,12 @@ SE PÅ OG ENDRE BILDET
 - «Forkast» legger bildet i papirkurven. «Angre» henter det tilbake til neste
   skanning. Etter det ligger det fortsatt i papirkurven i Windows.
 
+HJELP
+Lurer du på noe, trykk «Hjelp». Da peker programmet på én ting om gangen på skjermen du
+er på, og forteller hva den er til. Trykk «Neste» for å gå videre, eller «Hopp over».
+Det samme kommer av seg selv første gang du bruker en skjerm. Etter en oppdatering viser
+programmet bare det som er nytt.
+
 FINN BILDER OG BØKER
 Trykk på et bilde for å se det stort. Der kan du bla videre, endre merkingen, snu det
 med «Speilvend», legge det i en bok eller slette det. Trykk «Velg flere» for å gjøre det

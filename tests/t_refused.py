@@ -3,6 +3,7 @@ import os,sys,tempfile,pathlib; os.environ["QT_QPA_PLATFORM"]="offscreen"; sys.d
 sys.path.insert(0,os.environ.get("APP") or str(pathlib.Path(__file__).resolve().parent.parent/"app"))
 import numpy as np, app as A, imaging, scanning, tags as T, builtins
 from PySide6.QtWidgets import QApplication
+A.Seen.steps=lambda *a:([],"")      # the help does not start by itself here
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
 scanning.ScannerWorker.check=lambda s:s.found.emit(True)
 b=pathlib.Path(tempfile.mkdtemp()); w=A.Window(b/"p",b/"c.json"); w.resize(1100,700); w.show(); w.PAUSE=0

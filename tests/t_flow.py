@@ -5,6 +5,7 @@ import cv2, numpy as np
 from PIL import Image
 import app as A, imaging, tags as T, scanning
 from PySide6.QtWidgets import QApplication,QPushButton,QLabel
+A.Seen.steps=lambda *a:([],"")      # the help does not start by itself here
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
 base=pathlib.Path(tempfile.mkdtemp()); root=base/"Bilder æøå"; out=os.environ.get("SHOTS")
 def made(seed): return cv2.resize(np.random.default_rng(seed).integers(20,235,(6,9,3),np.uint8),(900,600),interpolation=cv2.INTER_CUBIC)

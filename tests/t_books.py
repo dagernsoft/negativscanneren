@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QPoint, QPointF, QMimeData
 from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QToolButton
+A.Seen.steps=lambda *a:([],"")      # the help does not start by itself here
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
 scanning.ScannerWorker.check=lambda s:s.found.emit(True)
 base=pathlib.Path(tempfile.mkdtemp()); root=base/"Bilder æøå"; bin_=base/"bin"; bin_.mkdir(); out=os.environ.get("SHOTS"); W,H=int(os.environ.get("W",1240)),int(os.environ.get("H",700))

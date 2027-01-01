@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.7\", \"size\": 119747, \"sha256\": \"2aaf1efc6beab67c301451bf2899ce7cc94d3c30935efab2f961c8daf1610ea0\", \"news\": \"Nytt: I «Finn bilder» kan du se bildene store, slette bilder og sortere dem i bøker med kapitler og historier.\"}",
- "signature": "dHWVHJyCCUnz906SEIkks12vtVeocQhBxCW35TbTtX94BjbeXnYw6pc1FoquvqOmyD65B7J3B59aPgJ5HX6mBg=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.8\", \"size\": 132482, \"sha256\": \"f4496799fcfcb46460fa07ea60a6d02c882539e8fd311c8dcc2f45c3c54b5184\", \"news\": \"Nytt: Programmet kan vise deg rundt. Trykk «Hjelp» når du lurer på noe.\"}",
+ "signature": "zJqe3EO+V+ac9yju2r6CWYrWEUkvAf2srlpKXGJ/rtmlE23hUD2GdffZDXSK8naXf8JLktSLQq73J+865e/PAA=="
 }
