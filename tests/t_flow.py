@@ -97,6 +97,20 @@ press(w.talk_page.other); assert title().startswith("Alle"); press(w.talk_page.g
 for i in range(21,25):
     go(); [press(k.unknown) for _ in range(5)] if i>21 else None; finish(made(i)); press(w.yes_button)
 assert P() is k and not w.scanning; press(k.back); assert P() is w.picture_page and w.slot==4; press(w.yes_button); assert P() is k; [press(k.unknown) for _ in range(5)]; assert P() is w.move_page
+# more than four slides, in the cassette with six places. Nothing is asked, the green button is the same as always
+m=w.move_page; assert m.other.isVisible() and "bilde 5" in m.other.text() and m.go.text().endswith("Skann bilde 1") and w.cassette.places==4; shot("new_slides")
+press(m.other); assert (w.slot,w.length)==(5,5) and m.title.text()=="Flytt kassetten til bilde 5" and w.cassette.places==6 and not m.left.isVisible() and not m.other.isVisible(); shot("slide5")
+go(); assert P() is w.scanning_page; finish(made(25)); press(w.discard_button); press(w.talk_page.left); press(w.yes_button); assert P() is k; [press(k.unknown) for _ in range(5)]
+assert "bilde 6" in m.other.text() and w.cassette.slot==5; shot("new_slides5"); press(m.other); go(); finish(made(26)); press(w.yes_button); [press(k.unknown) for _ in range(5)]
+assert P() is m and not m.other.isVisible() and sorted(w.row)==[1,2,3,4,5,6] and len(w.saved)==6; shot("new_slides6")
+# the next ones: four again, skipping the last one, and stopping before it is scanned
+go(); assert w.length==4; finish(made(41)); press(w.yes_button); assert w.slot==2 and w.cassette.places==6; press(m.right); [press(k.unknown) for _ in range(5)]; assert P() is m and not m.other.isVisible()
+go()
+for i in range(42,46):
+    finish(made(i))
+    if i<45: press(w.yes_button); go(); [press(k.unknown) for _ in range(5)]
+press(w.discard_button); press(w.talk_page.other); assert P() is m and "bilde 5" in m.other.text(); press(m.other); assert m.left.isVisible(); press(m.right); assert P() is m and not m.other.isVisible()
+press(m.left); assert w.negative and w.cassette.places==6 and not w.long_slides and not m.other.isVisible(); w.show_start(); until(lambda:w.kind_buttons[1].isEnabled()); w.kind_buttons[1].click(); assert w.cassette.places==4; go(); finish(made(51)); press(w.yes_button); press(m.right); [press(k.unknown) for _ in range(5)]
 press(w.move_page.right); shot("end"); press(w.talk_page.go); assert w.pages.currentIndex()==0
 # changing and finding afterwards
 w.show_find(); f=w.find_page; names=[b.text() for b in f.kind.buttons.values()]; assert "Utsikt" in names,names

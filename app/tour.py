@@ -118,6 +118,8 @@ SCREENS = {
     "new": [
         Step(lambda w: w.cassette, "Bytt i kassetten", "Tegningen viser hvordan du tar kassetten ut, bytter og setter den inn igjen."),
         Step(lambda w: w.move_page.go, "Fortsett", "Når du har byttet, skanner du videre her."),
+        Step(lambda w: w.move_page.other, "Flere enn fire lysbilder?", "Ligger det flere lysbilder i kassetten, trykker du her. "
+             "Ellers bruker du den grønne knappen.", "2.10"),
         Step(lambda w: w.move_page.left, "Negativer eller lysbilder", "Her bytter du mellom negativer og lysbilder."),
         Step(lambda w: w.move_page.right, "Ferdig for i dag?", "Da trykker du her. Alt er allerede lagret."),
     ],

@@ -79,6 +79,7 @@ class Window(QWidget):
         self.restart = False     # start again after closing, with another version
         self.root = Path(root)
         self.negative = True
+        self.long_slides = False
         self.scanning = False
         self.saved = []          # pictures kept from this row
         self.row = {}            # number in the cassette -> small picture, or None if it was skipped
@@ -537,6 +538,7 @@ class Window(QWidget):
             self.show_step(self.talk_page, boxes=False)
             return
         self.negative = negative
+        self.long_slides = False     # slides in the cassette with six places
         self.library.refresh()      # the names and places for the questions
         self.looks = {}
         self.new_row()
@@ -555,10 +557,10 @@ class Window(QWidget):
         """Ask for the cassette to be moved to the next picture, or put in."""
         n = self.slot
         first = n == 1
-        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
+        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative, self.long_slides)
         what = "filmen" if self.negative else "lysbildene"
-        change = f"Bytt til kassetten for {'negativer' if self.negative else 'lysbilder'}. " if switched else ""
-        can_go_back = self.result is not None and self.result_slot == n - 1
+        change = "" if not switched else "Bytt til kassetten for negativer. " if self.negative else "Sett lysbildene i kassetten. "
+        can_go_back = self.result is not None and self.result_slot == n - 1 and (self.pending or self.discarded)
         self.move_page.fill(
             "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
             f"{change}Den blanke siden av {what} skal ligge opp." if first else "",
@@ -960,6 +962,7 @@ class Window(QWidget):
     def longer(self):
         self.length += 1
         self.slot = self.length
+        self.long_slides = not self.negative
         self.show_move()
 
     def finish_row(self):
@@ -973,11 +976,15 @@ class Window(QWidget):
 
     def show_new(self, failed=False):
         n = self.slot if self.slot in self.row else max(1, self.slot - 1)     # where the cassette is now
-        self.cassette.show_move("new", self.row, n, self.length, self.negative)
+        self.cassette.show_move("new", self.row, n, self.length, self.negative, self.long_slides)
+        # Negatives were asked about this before the row was finished. Slides are mostly four at a time,
+        # so there it is only a button, and not one more question.
+        more = not self.negative and self.slot == self.length < 6 and self.slot in self.looks
         what = ("Raden er lagret. Sett inn neste rad" if self.negative else "Bildene er lagret. Sett inn nye lysbilder"
                 ) if self.saved else "Sett inn neste rad" if self.negative else "Sett inn nye lysbilder"
         self.move_page.fill(
             what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
+            other=(f"Gå videre til bilde {n + 1} i samme kassett", self.longer) if more else None,
             go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
             left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
                   lambda: self.begin(not self.negative, switched=True)),

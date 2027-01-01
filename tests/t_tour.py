@@ -79,6 +79,9 @@ f.show_large(f.found[0]); auto(w,"large","news"); f.step(1); quiet(w); w.change_
 f.show_shelf(); auto(w,"shelf","news"); f.show_new([]); quiet(w); assert not f.help_button.isVisible(); f.make_book("Portugal 1987"); auto(w,"one","news"); f.answer(True); f.answer(True); f.show_book(0); auto(w,"inside","news")
 f.inside.view.pick(0); quiet(w); help_(w); got=through(w,"inside","help"); assert "Flytt" in got; f.show_shelf(); quiet(w); help_(w); assert "Bøkene dine" in through(w,"shelf","help")
 w.close(); w=window(base); quiet(w); w.close()
+# 2.10 after 2.8: told about more than four slides only when that button is there
+later=new(); (later/"data").mkdir(); (later/"data/hjelp.json").write_text(json.dumps({"before":"2.5","screens":{n:"2.8" for n in tour.SCREENS}})); w=window(later,1); quiet(w)
+w.begin(True); w.show_new(); quiet(w); w.begin(False); w.slot=4; w.looks={4:None}; w.show_new(); auto(w,"new","news",["Flere enn fire lysbilder?"]); w.show_new(); quiet(w); w.close()
 # the next version tells only about itself. Skipping counts as seen, and being interrupted does not
 updates.VERSION="99.0"; tour.SCREENS["start"].append(tour.Step(lambda w:w.clean,"Ny ting","Noe nytt.","99.0")); tour.SCREENS["start"][1].since="99.0"
 w=window(base); until(lambda:w.tour.running()); assert [s.title for s in w.tour.steps]==["Programmet er oppdatert","Ny ting"]; w.show_find(); quiet(w); w.show_start(); until(lambda:w.tour.running()); QTest.mouseClick(w.tour.skip,Qt.LeftButton); quiet(w); w.show_start(); quiet(w); w.close()

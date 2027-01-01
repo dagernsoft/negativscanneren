@@ -20,7 +20,8 @@ Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
    «Det er ikke flere bilder på raden». Er den lengre, trykk «Ja, skann ett bilde til».
 8. Spørsmålene om det siste bildet på raden kommer med en gang raden er ferdig.
 9. Sett inn neste rad, eller trykk «Avslutt for i dag». Her kan du også bytte
-   mellom negativer og lysbilder.
+   mellom negativer og lysbilder. Ligger det mer enn fire lysbilder i kassetten,
+   trykker du «Gå videre til bilde 5 i samme kassett».
 
 Ligner et bilde på et som nettopp er skannet, spør programmet om kassetten er flyttet.
 

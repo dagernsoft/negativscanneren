@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 log = logging.getLogger("negativscanneren")
-VERSION = "2.9"
+VERSION = "2.10"
 SITE = "https://raw.githubusercontent.com/dagernsoft/negativscanneren/main/update/"
 # More than one key can be listed, so that a key can be replaced by an update.
 KEYS = ("PltBfDEG6nzr2Rae//5l9bSkPnmSSGaPI6Cx4xARCBI=",)
