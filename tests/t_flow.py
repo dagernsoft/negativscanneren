@@ -70,6 +70,8 @@ t=[T.read(x) for x in w.saved]; assert all((x.kind,x.place,x.decade)==("Jobbreis
 scan("b2"); assert w.sides.currentWidget() is w.twice_side; shot("twice_row"); press(w.twice_new); keep(); assert w.row_bar.length==4
 scan("b3"); assert w.sides.currentWidget() is w.keep_side; keep(); scan("b4"); assert w.sides.currentWidget() is w.keep_side; keep()
 press(w.move_page.right); assert w.same_row.isVisible(); shot("place2"); press(w.same_row); assert all(T.read(x).place=="tromsø" for x in w.saved)
+assert w.move_page.left.text().strip()=="Bytt til lysbilder"; press(w.move_page.left); assert not w.negative and w.slot==1 and w.saved==[] and P() is w.move_page; shot("switched",1.4)
+scan("s1"); assert w.path.name.startswith("Lysbilde"); press(w.yes_button); press(w.same_kind); press(w.move_page.right); press(w.same_row); assert T.read(G("Lysbilde 001.jpg")).place=="tromsø"; shot("s_new2",2.7); assert w.move_page.left.text().strip()=="Bytt til negativer"; press(w.move_page.left); assert w.negative; shot("switched2",1.4); press(w.move_page.left); until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); scan("b1"); keep(); press(w.move_page.right); press(w.same_row)
 press(w.move_page.right); shot("end"); press(w.talk_page.go); assert w.pages.currentIndex()==0
 # slides: no question about a longer row
 until(lambda:w.kind_buttons[1].isEnabled()); w.kind_buttons[1].click(); shot("s_insert",1.4)

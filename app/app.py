@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Negativscanneren: simple scanning of negatives and slides."""
+import errno
 import logging
 import logging.handlers
 import platform
@@ -47,6 +48,17 @@ def recycle(path):
     result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
     log.info("Recycle bin, second way: %s", result)
     return result == 0 and not operation.aborted
+
+
+def why_not_saved(error):
+    """Tell in plain words why a picture could not be saved."""
+    if getattr(error, "errno", None) == errno.ENOSPC:
+        return "Disken er full. Gjør plass, og prøv igjen."
+    # Controlled folder access in Windows gives one of these two.
+    if isinstance(error, (PermissionError, FileNotFoundError)):
+        return ("Windows lar ikke programmet lagre i mappen Bilder.\n"
+                "Åpne Windows Sikkerhet, og tillat pythonw.exe under «Styrt mappetilgang».")
+    return "Noe gikk galt med lagringen."
 
 
 class Window(QWidget):
@@ -415,12 +427,20 @@ class Window(QWidget):
         self.row_bar.show_row(self.row, 0 if asking else self.slot, self.length)
         self.setFocus()         # so that Enter and space do not press a button by accident
 
-    def begin(self, negative):
+    def begin(self, negative, switched=False):
         self.search.stop()
+        try:
+            imaging.try_folder(self.root)       # before the time is spent on a scan
+        except OSError as e:
+            log.exception("Cannot save in the folder")
+            self.talk_page.fill("Bildene kan ikke lagres", why_not_saved(e), scan=False,
+                                go=("Prøv igjen", lambda: self.begin(negative, switched)), left=("Tilbake", self.show_start))
+            self.show_step(self.talk_page, boxes=False)
+            return
         self.negative = negative
         self.looks = {}
         self.new_row()
-        self.show_move()
+        self.show_move(switched)
 
     def new_row(self):
         self.old_looks = list(self.looks.values())
@@ -430,16 +450,17 @@ class Window(QWidget):
         self.result = self.path = None
         self.reset_changes()
 
-    def show_move(self):
+    def show_move(self, switched=False):
         """Ask for the cassette to be moved to the next picture, or put in."""
         n = self.slot
         first = n == 1
         self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
         what = "filmen" if self.negative else "lysbildene"
+        change = f"Bytt til kassetten for {'negativer' if self.negative else 'lysbilder'}. " if switched else ""
         can_go_back = self.result is not None and self.result_slot == n - 1
         self.move_page.fill(
             "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
-            f"Den blanke siden av {what} skal ligge opp." if first else "",
+            f"{change}Den blanke siden av {what} skal ligge opp." if first else "",
             go=(f"Kassetten er {'inne' if first else 'flyttet'}. Skann bilde {n}", self.scan),
             left=("Tilbake", self.show_start) if first
             else (f"Tilbake til bilde {n - 1}", self.back_to_picture) if can_go_back else None,
@@ -488,21 +509,32 @@ class Window(QWidget):
         self.scanning = False
         self.result, self.result_slot, self.dpi = result, self.slot, dpi
         self.reset_changes()
+        self.look = imaging.small_grey(result.picture)
+        self.save_new()
+
+    def save_new(self):
+        """Save a new scan. If that is refused, keep it here, so that it can be tried again."""
         try:
             self.path = imaging.new_file(self.root, self.negative)
-        except OSError:
+        except OSError as e:
             log.exception("No folder")
-            self.path = None
+            self.path, self.save_error = None, e
         if not (self.path and self.save()):
-            self.result = self.path = None
-            self.on_stopped("Bildet ble ikke lagret.\nEr disken full?")
+            self.path = None
+            self.talk_page.fill(f"Bilde {self.slot} er ikke lagret ennå", why_not_saved(self.save_error), scan=False,
+                                go=("Prøv å lagre igjen", self.save_new),
+                                left=("Avslutt uten å lagre", self.leave_unsaved))
+            self.show_step(self.talk_page)
             return
-        self.look = imaging.small_grey(result.picture)
         twice = next((n for n, look in self.looks.items() if imaging.same_picture(look, self.look)), 0)
         if twice or any(imaging.same_picture(look, self.look) for look in self.old_looks):
             self.show_twice(twice)
         else:
             self.show_keep()
+
+    def leave_unsaved(self):
+        self.result = None
+        self.finish_row() if self.saved else self.show_start()
 
     def on_cancelled(self):        # not a lambda: that would run on the thread of the scanner
         self.on_stopped("Skanningen er avbrutt")
@@ -560,6 +592,9 @@ class Window(QWidget):
     def keep(self):
         """Keep the picture, and ask for the category. Before the first choice there is no previous one."""
         self.save_pending()
+        if self.unsaved or not self.path.exists():      # the last change is not in the file
+            if not self.save():
+                return
         self.kind_error.hide()
         self.same_kind.setVisible(bool(self.last_kind))
         self.same_kind.setText(f"Samme som forrige:\n{self.last_kind}")
@@ -590,7 +625,7 @@ class Window(QWidget):
         more = f"Gå videre til bilde {n + 1}" if n < self.length else "Gå videre"
         self.talk_page.fill(f"Bilde {n} er forkastet", "Hva vil du gjøre nå?",
                             go=(f"Skann bilde {n} på nytt", self.scan), other=(more, self.skip),
-                            left=("Angre, hent bildet tilbake", self.take_back), undo=True)
+                            left=("Angre, hent bildet tilbake", self.take_back), icon="undo")
         self.show_step(self.talk_page)
 
     def take_back(self):
@@ -620,6 +655,7 @@ class Window(QWidget):
         self.light = self.turns = 0
         self.original = False    # the original is saved, not the finished picture
         self.discarded = False
+        self.unsaved = False     # the last try to save did not work
         self.view = False        # the original is showing
         self.history = []        # earlier states, for Angre
         self.tags = None         # tags of this picture, while it is discarded
@@ -733,10 +769,12 @@ class Window(QWidget):
             imaging.save(imaging.adjust(picture, self.light, self.turns, self.mirror), self.path, self.dpi)
             if words and words != tags.Tags():
                 tags.write(self.path, words)
+            self.unsaved = False
             return True
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
             log.exception("Could not save")
-            self.say("Bildet ble ikke lagret. Er disken full?")
+            self.unsaved, self.save_error = True, e
+            self.say(f"Endringen er ikke lagret. {why_not_saved(e)}")
             return False
 
     def save_pending(self):
@@ -815,7 +853,9 @@ class Window(QWidget):
         self.move_page.fill(
             what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
             go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
-            right=("Avslutt for i dag", self.show_end))
+            left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
+                  lambda: self.begin(not self.negative, switched=True)),
+            right=("Avslutt for i dag", self.show_end), icon="slide" if self.negative else "film")
         self.show_step(self.move_page, boxes=False)
 
     def scan_new(self):

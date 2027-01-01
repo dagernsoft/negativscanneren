@@ -458,6 +458,14 @@ def new_file(root, negative):
     return folder / f"{kind} {max(used, default=0) + 1:03d}.jpg"
 
 
+def try_folder(root):
+    """OSError if pictures cannot be saved here. Windows can block that for programs it does not know."""
+    Path(root).mkdir(parents=True, exist_ok=True)
+    test = Path(root) / "test.tmp"
+    test.write_bytes(b"test")
+    test.unlink(missing_ok=True)
+
+
 def save(picture, path, dpi):
     """Write the whole file first, then put it in place, so it is never half-written."""
     temp = path.with_suffix(".tmp")
