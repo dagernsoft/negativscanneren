@@ -20,10 +20,23 @@ MAX_SCRATCHES = 20     # more lines than this in one picture are part of the pic
 MAX_SPECKS = 500       # the same for specks found by eye, such as glitter on water
 
 
+def blocks(rgb):
+    """The inner part of the scan as averages of 8 x 8 pixels, without the noise of single pixels."""
+    h, w, _ = rgb.shape
+    inner = rgb[h // 12 : h - h // 12, w // 12 : w - w // 12]
+    return cv2.resize(inner, (max(1, inner.shape[1] // 8), max(1, inner.shape[0] // 8)), interpolation=cv2.INTER_AREA)
+
+
 def find_frame(rgb, negative):
     """Return (top, bottom, left, right) without the dark holder edges."""
-    dark = rgb.max(axis=2) < DARK
-    h, w = dark.shape
+    h, w, _ = rgb.shape
+    if negative:
+        dark = rgb.max(axis=2) < DARK
+    else:
+        # Single pixels can be very noisy in a dark slide, so look at averages. The mount
+        # is also much darker than the darkest parts of the picture itself.
+        level = cv2.blur(rgb, (9, 9)).max(axis=2)
+        dark = level < max(DARK, 0.5 * float(np.percentile(blocks(rgb).max(axis=-1), 1)))
     # A night picture on a slide can be nearly black, so be stricter there.
     share = 0.9 if negative else 0.995
     margin = max(4, w // 400)
@@ -31,6 +44,8 @@ def find_frame(rgb, negative):
     def edge(lines):
         limit = int(len(lines) * MAX_TRIM)
         hits = np.flatnonzero(lines[:limit] >= share)
+        if not negative and len(hits) == limit:     # no mount is this wide, so it is a night sky
+            return 0
         return int(hits[-1]) + 1 + margin if len(hits) else 0
 
     middle_rows = dark[h // 5 : h - h // 5].mean(axis=0)
@@ -51,6 +66,8 @@ def to_picture(rgb, negative, whole=None):
     lo, hi = np.percentile(curve[inner].reshape(-1, 3), (0.3 if negative else 1, 99.7), axis=0)
     gamma = 1.0
     if not negative:
+        # Noise goes far below the real black, and would leave a grey haze over a dark slide.
+        lo = np.percentile(blocks(rgb).reshape(-1, 3), 1, axis=0) / 65535
         # Old slides have often turned red and dark. Make the lightest parts neutral,
         # but never by more than a certain amount, so that a sunset stays a sunset.
         hi = np.maximum(hi, hi.max() * 0.55)

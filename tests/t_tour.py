@@ -80,7 +80,7 @@ f.show_shelf(); auto(w,"shelf","news"); f.show_new([]); quiet(w); assert not f.h
 f.inside.view.pick(0); quiet(w); help_(w); got=through(w,"inside","help"); assert "Flytt" in got; f.show_shelf(); quiet(w); help_(w); assert "Bøkene dine" in through(w,"shelf","help")
 w.close(); w=window(base); quiet(w); w.close()
 # the next version tells only about itself. Skipping counts as seen, and being interrupted does not
-updates.VERSION="2.9"; tour.SCREENS["start"].append(tour.Step(lambda w:w.clean,"Ny ting","Noe nytt.","2.9")); tour.SCREENS["start"][1].since="2.9"
+updates.VERSION="99.0"; tour.SCREENS["start"].append(tour.Step(lambda w:w.clean,"Ny ting","Noe nytt.","99.0")); tour.SCREENS["start"][1].since="99.0"
 w=window(base); until(lambda:w.tour.running()); assert [s.title for s in w.tour.steps]==["Programmet er oppdatert","Ny ting"]; w.show_find(); quiet(w); w.show_start(); until(lambda:w.tour.running()); QTest.mouseClick(w.tour.skip,Qt.LeftButton); quiet(w); w.show_start(); quiet(w); w.close()
 # a file that is damaged, and one that cannot be written
 (base/"data/hjelp.json").write_text("{broken"); w=window(base); until(lambda:w.tour.running()); assert w.tour.mode=="news"

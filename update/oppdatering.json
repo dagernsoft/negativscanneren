@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.8\", \"size\": 132482, \"sha256\": \"f4496799fcfcb46460fa07ea60a6d02c882539e8fd311c8dcc2f45c3c54b5184\", \"news\": \"Nytt: Programmet kan vise deg rundt. Trykk «Hjelp» når du lurer på noe.\"}",
- "signature": "zJqe3EO+V+ac9yju2r6CWYrWEUkvAf2srlpKXGJ/rtmlE23hUD2GdffZDXSK8naXf8JLktSLQq73J+865e/PAA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.9\", \"size\": 132730, \"sha256\": \"861079f06540dbcfa02372a8611324a59f70b956fac12f2a76adbfa70817208a\", \"news\": \"Nytt: Mørke lysbilder får riktig svart, og rammen rundt dem skjæres bort.\"}",
+ "signature": "LPAl/Uq74NyTD5XFpI8niAd7su7TfiyKk/BxcSYN+M24ltHT997wsGkNc6Bcij48ZlFK0dpgnnzvWwAvwyQXDA=="
 }
