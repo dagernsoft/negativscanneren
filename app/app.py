@@ -226,7 +226,7 @@ class Window(QWidget):
         self.ask_page.done.connect(self.answered)
         self.ask_page.back_out.connect(self.before_questions)
         self.ask_page.stop_scan.connect(self.stop_scan)
-        self.ask_page.changed.connect(self.step_changed)
+        self.ask_page.changed.connect(self.question_changed)
         return self.ask_page
 
     def _scanning_page(self):
@@ -508,12 +508,22 @@ class Window(QWidget):
     def step_changed(self):
         self.changed_at = time.monotonic()
 
+    def question_changed(self):
+        self.step_changed()
+        if self.asking and self.steps.currentWidget() is self.ask_page:
+            self.step_name = self.question_name()
+            self.screen_changed()
+
+    def question_name(self):
+        """The question with two pictures has its own help."""
+        return "together" if self.ask_page.key == "together" else "ask"
+
     def show_step(self, page, boxes=True, name=""):
         """name is for the help, and is not needed for the pages that always show the same."""
         self.step_changed()
         if page is self.picture_page:
             name = "keep" if self.sides.currentWidget() is self.keep_side else "twice"
-        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: "ask"}.get(page, "")
+        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: self.question_name()}.get(page, "")
         self.pages.setCurrentIndex(1)
         self.steps.setCurrentWidget(page)
         self.top.setVisible(boxes or self.step_name in SCREENS)
@@ -549,6 +559,7 @@ class Window(QWidget):
         self.saved, self.row, self.looks = [], {}, {}
         self.slot, self.length = 1, 4
         self.not_kept()
+        self.ask_page.new_cassette()
         self.mirror = False
         self.result = self.path = None
         self.reset_changes()
@@ -759,8 +770,7 @@ class Window(QWidget):
         if not saved and self.ask_page.error.isHidden():
             self.ask_page.say("Svarene ble ikke lagret. Er bildet åpent i et annet program? Prøv igjen.")
             return          # the second time, go on without them
-        self.ask_page.last = dict(answers)
-        self.ask_page.forget()
+        self.ask_page.finished()
         self.pending, self.asking = None, False
         then, self.waiting = self.waiting, None
         if then:

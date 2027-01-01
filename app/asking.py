@@ -13,14 +13,11 @@ from tags import KINDS, tidy, tidy_text
 from widgets import GoButton, button
 
 TRIPS = ("Jobbreise", "Privat reise")       # these can have a name
+SHARED = {"place": "", "decade": 0, "year": 0, "kind": "", "trip": ""}     # the same for pictures that belong together
 
 
 def short(text, most):
     return (text if len(text) <= most else text[:most - 1] + "…").replace("&", "&&")
-
-
-def and_list(words):
-    return " og ".join(filter(None, (", ".join(words[:-1]), words[-1]))) if words else ""
 
 
 def read_year(text):
@@ -40,7 +37,7 @@ class Photo(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setMinimumSize(380, 300)
+        self.setMinimumSize(180, 200)
         self.pixmap = None
 
     def show_pixmap(self, pixmap):
@@ -71,11 +68,25 @@ class AskPage(QWidget):
         super().__init__()
         self.act, self.library = act, library
         self.last = {}          # the answers about the picture before this one
+        self.last_pixmap = None     # that picture, if it is in the same cassette
+        self.together = None    # if they belong together. None when that is not answered
         self.answers = {}       # only what has been answered
         self.key = ""
         self.can_go_back = False
 
-        self.photo = Photo()
+        self.photo, self.last_photo = Photo(), Photo()
+        self.photo_name = QLabel("Dette bildet", alignment=Qt.AlignCenter)
+        self.last_name = QLabel("Forrige bilde", alignment=Qt.AlignCenter)
+        self.photos = photos = QGridLayout()
+        photos.setSpacing(10)
+        for i, widgets in enumerate(((self.last_name, self.last_photo), (self.photo_name, self.photo))):
+            photos.addWidget(widgets[0], 0, i)
+            photos.addWidget(widgets[1], 1, i)
+        photos.setRowStretch(1, 1)
+        left = QWidget()
+        left.setMinimumWidth(380)
+        left.setLayout(photos)
+        photos.setContentsMargins(0, 0, 0, 0)
         # how the scan is going
         self.scan_text = QLabel(objectName="strip", wordWrap=True)
         self.scan_bar = QProgressBar(textVisible=False)
@@ -92,9 +103,7 @@ class AskPage(QWidget):
         box.setColumnStretch(0, 1)
 
         self.title = QLabel(objectName="ask", wordWrap=True)
-        self.same = QPushButton(objectName="same")
-        self.same.setMinimumHeight(78)
-        self.same.clicked.connect(lambda: self.act(self.use_same))
+        self.more = QLabel(wordWrap=True, textFormat=Qt.PlainText)
         self.grid = QGridLayout()
         self.grid.setSpacing(8)
         self.buttons = []
@@ -136,7 +145,7 @@ class AskPage(QWidget):
         layout.setSpacing(10)
         layout.addWidget(self.strip)
         layout.addWidget(self.title)
-        layout.addWidget(self.same)
+        layout.addWidget(self.more)
         layout.addLayout(self.grid)
         for w in (self.typing, self.text, self.go, self.error):
             layout.addWidget(w)
@@ -145,7 +154,7 @@ class AskPage(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
-        layout.addWidget(self.photo, 1)
+        layout.addWidget(left, 1)
         layout.addWidget(side)
 
     # ---- the scan that is running ----
@@ -167,17 +176,34 @@ class AskPage(QWidget):
 
     def forget(self):
         """The picture was not kept after all, or its answers are saved."""
-        self.answers = {}
+        self.answers, self.together = {}, None
+
+    def finished(self):
+        """The answers are saved. The next picture may belong with this one."""
+        self.last, self.last_pixmap = dict(self.answers), self.photo.pixmap
+        self.forget()
+
+    def new_cassette(self):
+        """The first picture in the cassette gets all the questions."""
+        self.last_pixmap = None
 
     def keys(self):
+        """Who is in the picture is always asked. The rest can be the same as for the picture before."""
+        together = ("together",) if self.last_pixmap else ()
         trip = ("trip",) if self.answers.get("kind") in TRIPS else ()
-        return ("people", "place", "when", "kind", *trip, "text")
+        rest = () if together and self.together else ("place", "when", "kind", *trip)
+        return ("people", *together, *rest, "text")
 
     def ask(self, key):
         self.key = key
         self.error.hide()
         self.edit.clear()
-        {"people": self.ask_people, "place": self.ask_place, "when": self.ask_when,
+        for w in (self.last_name, self.last_photo, self.photo_name):
+            w.setVisible(key == "together")
+        for i in (0, 1):
+            self.photos.setColumnStretch(i, 1 if key == "together" or i else 0)
+        self.photos.setHorizontalSpacing(10 if key == "together" else 0)
+        {"people": self.ask_people, "together": self.ask_together, "place": self.ask_place, "when": self.ask_when,
          "kind": self.ask_kind, "trip": self.ask_trip, "text": self.ask_text}[key]()
         self.back.setVisible(key != "people" or self.can_go_back)
         self.changed.emit()
@@ -213,18 +239,18 @@ class AskPage(QWidget):
         self.error.show()
 
     # ---- the questions ----
-    def lay_out(self, title, same="", choices=(), hint="", add="Neste", go="", unknown="Vet ikke", columns=2):
+    def lay_out(self, title, choices=(), more="", hint="", add="Neste", go="", unknown="Vet ikke", columns=2, height=50):
         """choices are (text, what it does, is it chosen). chosen is None for a button that answers at once."""
         self.title.setText(title)
-        self.same.setVisible(bool(same))
-        self.same.setText(f"Samme som forrige:\n{short(same, 30)}")
+        self.more.setVisible(bool(more))
+        self.more.setText(more)
         for b in self.buttons:
             self.grid.removeWidget(b)
             b.hide()
             b.deleteLater()
         self.buttons = []
         for i, (text, action, chosen) in enumerate(choices):
-            b = button(short(text, 32 // columns), lambda a=action: self.act(a), style="choice", height=50)
+            b = button(short(text, 32 // columns), lambda a=action: self.act(a), style="choice", height=height)
             b.setToolTip(text)
             if chosen is not None:
                 b.setCheckable(True)
@@ -238,6 +264,7 @@ class AskPage(QWidget):
         self.go.setText(go)
         self.text.setVisible(self.key == "text")
         self.nobody.setVisible(self.key == "people")
+        self.unknown.setVisible(bool(unknown))
         self.unknown.setText(unknown)
         self.show_state()
 
@@ -254,24 +281,42 @@ class AskPage(QWidget):
         names = list(dict.fromkeys((*chosen, *self.library.used("people"))))
         self.words.setStringList(names)
         names = names[:max(6, len(chosen))]
-        before = () if chosen else self.last.get("people", ())
-        self.lay_out("Hvem er på bildet?", and_list(before),
-                     [(n, lambda n=n: self.toggle(n), n in chosen) for n in names],
-                     "Skriv et navn", "Legg til", "Neste", columns=3 if len(names) > 6 else 2)
+        self.lay_out("Hvem er på bildet?", [(n, lambda n=n: self.toggle(n), n in chosen) for n in names],
+                     "Trykk på alle du ser." if names else "", "Skriv et navn", "Legg til", "Neste", columns=3 if len(names) > 6 else 2)
 
     def toggle(self, name):
         chosen = self.answers.get("people", ())
         self.answers["people"] = tuple(n for n in chosen if n != name) if name in chosen else (*chosen, name)
         self.ask_people()
 
+    def ask_together(self):
+        """One look at both pictures, in place of four questions. Ja and Nei are equally large, and none is chosen."""
+        self.last_photo.show_pixmap(self.last_pixmap)
+        last = self.last
+        year, decade = last.get("year", 0), last.get("decade", 0)
+        known = [last.get("place", ""), str(year) if year else f"{decade}-årene" if decade else "",
+                 last.get("trip", "") or last.get("kind", "")]
+        known = ", ".join(filter(None, known))
+        self.lay_out("Hører disse sammen?",
+                     [(text, lambda yes=yes: self.belongs(yes), True if self.together is yes else None)
+                      for text, yes in (("Ja", True), ("Nei", False))],
+                     "Er de fra samme sted og samme tid?" + (f"\nForrige bilde: {known}" if known else ""),
+                     unknown="", height=78)
+
+    def belongs(self, yes):
+        if self.together and not yes:       # he changed his mind
+            for field in SHARED:
+                self.answers.pop(field, None)
+        self.together = yes
+        self.answer(**({f: self.last.get(f, empty) for f, empty in SHARED.items()} if yes else {}))
+
     def one(self, field, title, hint, unknown="Vet ikke", first=()):
         """A question with one answer, where new answers can be typed."""
-        same = self.last.get(field, "")
         used = list(dict.fromkeys((*first, *self.library.used(field))))
         self.words.setStringList(used)
         now = self.answers.get(field)       # answered before, and back again
-        self.lay_out(title, same, [(w, lambda w=w: self.answer(**{field: w}), True if w == now else None)
-                                   for w in used if w != same][:6], hint, unknown=unknown)
+        self.lay_out(title, [(w, lambda w=w: self.answer(**{field: w}), True if w == now else None)
+                             for w in used][:6], hint=hint, unknown=unknown)
 
     def ask_place(self):
         self.one("place", "Hvor er det tatt?", "Skriv et sted")
@@ -283,11 +328,12 @@ class AskPage(QWidget):
         self.one("trip", "Hvilken tur var det?", "For eksempel Portugal 1987", "Ingen bestemt tur")
 
     def ask_when(self):
-        decade, year = self.last.get("decade", 0), self.last.get("year", 0)
+        year = self.last.get("year", 0)
         self.words.setStringList([])
-        self.lay_out("Omtrent når?", str(year) if year else f"{decade}-årene" if decade else "",
-                     [(f"{d}-årene", lambda d=d: self.answer(decade=d, year=0), None) for d in DECADES
-                      if year or d != decade], "Eller skriv et årstall", columns=3)
+        self.lay_out("Omtrent når?",
+                     [*([(str(year), lambda: self.answer(decade=year // 10 * 10, year=year), None)] if year else []),
+                      *((f"{d}-årene", lambda d=d: self.answer(decade=d, year=0), None) for d in DECADES)],
+                     hint="Eller skriv et årstall", columns=3)
 
     def ask_text(self):
         self.text.setPlainText(self.answers.get("text", ""))
@@ -295,10 +341,6 @@ class AskPage(QWidget):
         self.text.setPlaceholderText("For eksempel hva som skjedde rett før")
 
     # ---- answers ----
-    def use_same(self):
-        names = {"people": ("people",), "when": ("decade", "year")}.get(self.key, (self.key,))
-        self.answer(**{n: self.last[n] for n in names})
-
     def typed(self):
         text = tidy(self.edit.text())
         if not text:

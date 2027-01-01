@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.10\", \"size\": 133011, \"sha256\": \"4d1ec5fc917d6bbebc4585a68ffb9b1e3e53a1bb5b9d152f01be391c5657f250\", \"news\": \"Nytt: Du kan skanne opptil seks lysbilder i samme kassett.\"}",
- "signature": "zhS8cbYgUu38MYfe4ngfs+h2/MXFuGnS49spDmoHzedXsD6dGOz3YqAcfkdjAw1DITg7IV7FiJywr9hQPkpkDA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.11\", \"size\": 133892, \"sha256\": \"bcd047db99b80367aec5335ba0e27a70d1157968bbff0f797da5bea82b774cc2\", \"news\": \"Nytt: Enklere spørsmål om bildene.\"}",
+ "signature": "d4IBCLsD0zwCIpBduxoYTB2J0D1SNBa435MeUX/gP436cIdZveQhKcPXvpwI4cskmBslYm0lunqCjIYjxonRAQ=="
 }
