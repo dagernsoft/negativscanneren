@@ -38,10 +38,19 @@ SE PÅ OG ENDRE BILDET
 - «Forkast» legger bildet i papirkurven. «Angre» henter det tilbake til neste
   skanning. Etter det ligger det fortsatt i papirkurven i Windows.
 
+MELD FRA OM ET BILDE
+Ble et bilde rart, trykk «Meld fra om bildet» før du velger «Behold» eller «Forkast».
+Programmet pakker råskanningen, det ferdige bildet, innstillingene og loggen i en
+zip-fil, og legger den i mappen for rapporter. Den mappen velges én gang: trykk på
+«Versjon» nederst til høyre på forsiden, og «Mappe for rapporter». Er mappen delt,
+for eksempel med Google Disk, kan den som hjelper deg se rapporten der.
+Finnes ikke mappen, blir rapporten liggende på PC-en til mappen er tilbake.
+
 NYE VERSJONER
 Programmet ser etter en ny versjon på internett når det åpnes, og laster den ned i
 bakgrunnen. Neste gang det åpnes, kan du velge «Oppdater nå» eller «Senere». Bildene
-og merkingen blir ikke endret. Ingenting om deg eller bildene blir sendt.
+og merkingen blir ikke endret. Ingenting om deg eller bildene blir sendt
+med oppdateringene.
 Starter ikke den nye versjonen, brukes den forrige. Virker den dårlig, trykk på
 «Versjon» nederst til høyre på forsiden, og «Gå tilbake».
 

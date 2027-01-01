@@ -353,6 +353,7 @@ class Result(NamedTuple):
     picture: np.ndarray     # finished: cropped and cleaned
     original: np.ndarray    # the whole scan, neither cropped nor cleaned
     at: tuple               # (y, x) of the finished picture inside the original
+    raw: object = None      # the scan it was made from, for a report. Never mirrored.
 
 
 def develop(scan, negative):
@@ -395,7 +396,7 @@ def develop_both(scan, negative):
         picture = fill(picture, dust, negative, holes)
     if is_black_and_white(picture, rgb, negative):
         picture, original = to_grey(picture), to_grey(original)
-    return Result(picture, original, (y, x))
+    return Result(picture, original, (y, x), scan)
 
 
 def to_grey(picture):
@@ -406,7 +407,7 @@ def unmirror(result):
     """Turn a result from the older scanner the right way round."""
     y, x = result.at
     x = result.original.shape[1] - x - result.picture.shape[1]
-    return Result(result.picture[:, ::-1].copy(), result.original[:, ::-1].copy(), (y, x))
+    return Result(result.picture[:, ::-1].copy(), result.original[:, ::-1].copy(), (y, x), result.raw)
 
 
 def small_grey(picture):
