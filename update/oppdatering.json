@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.3\", \"size\": 85924, \"sha256\": \"8fd714b45602d88ed735e3f6098f9a58fae899ae4467e2d62a31faa5662beaf5\", \"news\": \"Nytt: Du kan bytte mellom negativer og lysbilder etter hver rad.\"}",
- "signature": "eCypDkoHyHj67Qox4oOyQxCRmrp5H6cFyHaewc/HMdzDkwE4ExSslxaABgupwQC5pjazAPeuNaDXn7N6BQrQCg=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.4\", \"size\": 89104, \"sha256\": \"519d94e0374e15226e458e0a80c9dcd17539c5891156a6e1e9992691291e9a6e\", \"news\": \"Nytt: Du kan melde fra om et bilde som ble rart.\"}",
+ "signature": "0eoYL+SXVi9S8ss4Bpndsl7wZAmL4mhUjAoH5mNjVz4Bkk2dxAFHuSHJ7m0c6nD8YjtpZOhoe4eorw4Z1FaWAA=="
 }

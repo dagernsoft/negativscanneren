@@ -5,16 +5,18 @@ import logging
 import logging.handlers
 import platform
 import sys
+import threading
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QLockFile, QSize, QStandardPaths, QStringListModel, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QCompleter, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
 import imaging
+import reports
 import tags
 import updates
 from scanning import NOT_FOUND, ScannerWorker
@@ -65,6 +67,7 @@ class Window(QWidget):
     ask_check = Signal()
     ask_scan = Signal(bool, bool, bool)
     ask_close = Signal()
+    reported = Signal(bool, bool)       # the report was made, and moved to the chosen folder
 
     def __init__(self, root, cache, simulate=False, update=None):
         super().__init__()
@@ -116,6 +119,8 @@ class Window(QWidget):
         self.worker.cancelled.connect(self.on_cancelled)
         self.thread.start()
 
+        self.reporting = None    # the thread that packs a report
+        self.reported.connect(self.on_reported)
         self.search = QTimer(self, interval=3000)
         self.search.timeout.connect(self.ask_check)
         self.save_timer = QTimer(self, interval=500, singleShot=True)
@@ -187,7 +192,7 @@ class Window(QWidget):
         self.talk_page = StepPage(self.act)
         self.steps = QStackedWidget()
         for step in (self.move_page, self._scanning_page(), self._picture_page(), self.talk_page,
-                     self._place_page(), self._year_page()):
+                     self._place_page(), self._year_page(), self._report_page()):
             self.steps.addWidget(step)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -277,7 +282,8 @@ class Window(QWidget):
         self.discard_button = other("Forkast", self.drop, "discard")
         self.note = QLabel(objectName="small", wordWrap=True)
         self.keep_side, _ = side("Vil du beholde bildet?", self.yes_button, self.discard_button, self.note, None,
-                                 QLabel("Endre bildet først, hvis du vil", objectName="small"), edits)
+                                 QLabel("Endre bildet først, hvis du vil", objectName="small"), edits,
+                                 button("Meld fra om bildet", lambda: self.act(self.show_report), None, "small", 42))
         # category
         self.same_kind = QPushButton(objectName="go")
         self.same_kind.setMinimumHeight(118)
@@ -362,6 +368,17 @@ class Window(QWidget):
                                         foot=(button("Tilbake", lambda: self.act(self.show_place), "back"), None))
         return self.year_page
 
+    WRONG = ("Striper eller flekker", "Rare farger", "Uskarpt", "Noe annet")
+
+    def _report_page(self):
+        choices = [button(text, lambda t=text: self.act(lambda: self.report(t)), style="wide", height=90)
+                   for text in self.WRONG]
+        self.report_page = self._question(
+            "Hva er galt med bildet?", self._grid(choices, 2),
+            foot=(button("Tilbake", lambda: self.act(self.show_keep), "back"),
+                  button("Hopp over", lambda: self.act(lambda: self.report("")))))
+        return self.report_page
+
     # ---- start page ----
     def show_start(self):
         self.pages.setCurrentIndex(0)
@@ -397,8 +414,8 @@ class Window(QWidget):
         self.talk_page.fill(
             f"Du bruker versjon {updates.VERSION}",
             "Virker den dårlig, kan du gå tilbake til den forrige. Bildene dine blir ikke endret." if older else "",
-            go=("Til forsiden", self.show_start), scan=False,
-            other=(f"Gå tilbake til versjon {older}", lambda: self.change_version(updates.go_back())) if older else None,
+            go=("Til forsiden", self.show_start), scan=False, left=("Mappe for rapporter", self.show_report_folder),
+            icon="folder", other=(f"Gå tilbake til versjon {older}", lambda: self.change_version(updates.go_back())) if older else None,
             right=(f"Bruk versjon {newer} igjen", lambda: self.change_version(updates.use_again(newer))) if newer else None)
         self.show_step(self.talk_page, boxes=False)
 
@@ -409,6 +426,72 @@ class Window(QWidget):
         else:
             self.talk_page.fill(title, text, go=("Gå videre", self.show_start), scan=False)
             self.show_step(self.talk_page, boxes=False)
+
+    # ---- reports about pictures that came out wrong ----
+    def show_report(self):
+        self.save_pending()
+        self.show_step(self.report_page)
+
+    def report(self, wrong):
+        """Pack the report on another thread, because a large scan takes a while."""
+        if self.reporting and self.reporting.is_alive():
+            return
+        result, changes = self.result, (self.light, self.turns, self.mirror, self.original)
+        info = {"version": updates.VERSION, "wrong": wrong, "file": self.path.name, "negative": self.negative,
+                "dpi": self.dpi, "number_in_row": self.slot}
+
+        def work():
+            made = moved = False
+            try:
+                reports.make(self.data, result, changes, info)
+                made = True
+                moved = reports.deliver(self.data)
+            except Exception:
+                log.exception("Reports: failed")
+            self.reported.emit(made, moved)
+
+        self.talk_page.fill("Lager rapporten …", "Det tar noen sekunder.")
+        self.show_step(self.talk_page)
+        self.reporting = threading.Thread(target=work, name="report")
+        self.reporting.start()
+
+    def on_reported(self, made, moved):
+        if moved:
+            title, text = "Takk! Rapporten er lagret", "Den ligger i mappen for rapporter."
+        elif made:
+            title, text = "Rapporten er lagret på denne PC-en", (
+                "Mappen for rapporter ble ikke funnet, så den er ikke delt ennå.\n"
+                "Programmet prøver igjen neste gang det åpnes.")
+        else:
+            title, text = "Rapporten ble ikke laget", "Bildet er ikke endret. Du kan fortsette som før."
+        self.talk_page.fill(title, text, go=("Tilbake til bildet", self.show_keep), scan=False)
+        self.show_step(self.talk_page)
+
+    def show_report_folder(self, problem=""):
+        """Chosen once, by the one who gets the reports."""
+        folder = reports.chosen(self.data)
+        text = (f"{folder}" if folder.is_dir() else f"Finner ikke {folder}") if folder else "Ingen mappe er valgt ennå."
+        self.talk_page.fill("Mappe for rapporter", "\n".join(filter(None, (problem, text))),
+                            go=("Til forsiden", self.show_start), scan=False,
+                            other=("Velg mappe", self.choose_report_folder), left=("Tilbake", self.show_version))
+        self.show_step(self.talk_page, boxes=False)
+
+    def choose_report_folder(self):
+        # Windows may keep Documents inside OneDrive, and there can be an ordinary one as well.
+        documents = Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
+        places = [p / reports.NAME for p in (documents, Path.home() / "Documents", Path.home())]
+        start = next((p for p in (reports.chosen(self.data), *places) if p and p.is_dir()), documents)
+        folder = QFileDialog.getExistingDirectory(self, "Velg mappe for rapporter", str(start))
+        if not folder:
+            return
+        try:
+            reports.choose(self.data, Path(folder))
+        except OSError:
+            log.exception("Reports: cannot use the folder")
+            self.show_report_folder("Programmet får ikke lagre i den mappen. Velg en annen.")
+            return
+        threading.Thread(target=reports.deliver, args=(self.data,), daemon=True).start()
+        self.show_report_folder("Mappen er valgt:")
 
     # ---- from one step to the next ----
     PAUSE = 0.4         # seconds. A double-click must not answer the next question too.
@@ -885,6 +968,8 @@ class Window(QWidget):
         self.save_pending()
         if self.pages.currentWidget() is self.tag_page:
             self.tag_page.save()
+        if self.reporting:
+            self.reporting.join(60)      # finish the report first
         self.search.stop()
         self.worker.cancel.set()     # stops a scan that is running, and parks the scanner
         self.ask_close.emit()
@@ -930,6 +1015,7 @@ def main():
     window.resize(1100, 700)
     window.showMaximized()
     QTimer.singleShot(4000, lambda: works(app))
+    threading.Thread(target=reports.deliver, args=(data,), daemon=True).start()     # any that are waiting
     if updates.launcher():
         updates.look_later(downloads)
     result = app.exec()
