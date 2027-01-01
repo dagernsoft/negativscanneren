@@ -4,6 +4,7 @@ sys.path.insert(0,os.environ.get("APP") or str(pathlib.Path(__file__).resolve().
 import cv2, numpy as np, app as A, imaging, reports as R
 from types import SimpleNamespace
 from PySide6.QtWidgets import QApplication,QPushButton
+A.Seen.steps=lambda *a:([],"")      # the help does not start by itself here
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
 b=pathlib.Path(tempfile.mkdtemp()); out=pathlib.Path(os.environ.get("SHOTS") or b); data=b/"data æ"; data.mkdir(); (data/"logg.txt").write_text("log line"); shared=b/"Delt mappe ø"
 w=A.Window(b/"Bilder",data/"c.json",simulate=True); w.resize(1100,700); w.show(); w.PAUSE=0

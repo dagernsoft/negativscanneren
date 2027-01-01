@@ -3,6 +3,7 @@ import os,sys,time,tempfile,pathlib; os.environ["QT_QPA_PLATFORM"]="offscreen"; 
 sys.path.insert(0,"/tmp/build/Negativscanneren/versions/2.2")
 import app as A, updates as U, scanning
 from PySide6.QtWidgets import QApplication
+A.Seen.steps=lambda *a:([],"")      # the help does not start by itself here
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
 scanning.ScannerWorker.check=lambda s:s.found.emit(True)
 def until(f,t=10):

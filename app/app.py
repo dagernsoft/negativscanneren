@@ -19,10 +19,13 @@ import reports
 import tags
 import updates
 from asking import AskPage
+from books import Bin, Books
+from finding import FindPage
 from scanning import NOT_FOUND, ScannerWorker
 from steps import Cassette, RowBar, ScanPicture, StepPage
-from tagpages import FindPage, TagPage
+from tagpages import TagPage
 from tags import Library
+from tour import SCREENS, Seen, Tour
 from widgets import STYLE, GoButton, Preview, button
 
 log = logging.getLogger("negativscanneren")
@@ -85,6 +88,7 @@ class Window(QWidget):
         self.pending = None      # file and small picture that was kept, but has no answers yet
         self.asking = False      # the questions are showing
         self.waiting = None      # what to do about the scan after the questions
+        self.step_name = ""      # which help belongs to the step that is showing
         self.changed_at = 0.0    # when the last step came up
         self.result = None       # last scan: finished picture and original, before any changes
         self.path = None
@@ -97,12 +101,20 @@ class Window(QWidget):
         self.pages.addWidget(self._start_page())
         self.pages.addWidget(self._work_page())
         self.tag_page = TagPage(self.library)
-        self.find_page = FindPage(self.library)
+        self.find_page = FindPage(self.library, Books(self.root, self.data),
+                                  Bin(lambda path: recycle(path), self.data / "angre"))
         self.pages.addWidget(self.tag_page)
         self.pages.addWidget(self.find_page)
         self.tag_page.closed.connect(self.back_to_find)
         self.find_page.closed.connect(self.show_start)
         self.find_page.edit_tags.connect(self.change_tags)
+        self.find_page.shown.connect(self.screen_changed)
+        self.find_page.help.connect(self.show_help)
+        self.tag_page.help.connect(self.show_help)
+        # Those who have pictures already, are only told what is new.
+        self.tour = Tour(self, Seen(self.data / "hjelp.json", any(self.root.glob("*/*.jpg"))))
+        self.tour_timer = QTimer(self, interval=150, singleShot=True)    # when everything is in its place
+        self.tour_timer.timeout.connect(lambda: self.tour.start(self.screen_name(), by_itself=True))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 14, 24, 14)
         layout.addWidget(self.pages)
@@ -169,9 +181,12 @@ class Window(QWidget):
         layout.addLayout(middle)
         layout.addStretch(2)
         foot = QGridLayout()
-        foot.addWidget(button("Finn bilder", self.show_find, "search"), 0, 1, Qt.AlignCenter)
-        foot.addWidget(button(f"Versjon {updates.VERSION}", self.show_version, style="version", height=36), 0, 2,
-                       Qt.AlignRight | Qt.AlignBottom)
+        self.find_button = button("Finn bilder", self.show_find, "search")
+        self.version_button = button(f"Versjon {updates.VERSION}", self.show_version, style="version", height=36)
+        self.start_help = button("Hjelp", self.show_help, "help")
+        foot.addWidget(self.start_help, 0, 0, Qt.AlignLeft)
+        foot.addWidget(self.find_button, 0, 1, Qt.AlignCenter)
+        foot.addWidget(self.version_button, 0, 2, Qt.AlignRight | Qt.AlignBottom)
         foot.setColumnStretch(0, 1)
         foot.setColumnStretch(2, 1)
         layout.addLayout(foot)
@@ -185,6 +200,9 @@ class Window(QWidget):
         self.top = QWidget()
         top = QHBoxLayout(self.top)
         top.setContentsMargins(0, 0, 0, 0)
+        self.work_help = button("Hjelp", self.show_help, "help", "small", 42)
+        top.addWidget(self.work_help)
+        top.addSpacing(10)
         top.addWidget(self.count)
         top.addStretch()
         top.addWidget(self.row_bar)
@@ -290,9 +308,10 @@ class Window(QWidget):
         self.yes_button = go("Behold", self.keep)
         self.discard_button = other("Forkast", self.drop, "discard")
         self.note = QLabel(objectName="small", wordWrap=True)
+        self.report_button = button("Meld fra om bildet", lambda: self.act(self.show_report), None, "small", 42)
         self.keep_side, _ = side("Vil du beholde bildet?", self.yes_button, self.discard_button, self.note, None,
                                  QLabel("Endre bildet først, hvis du vil", objectName="small"), edits,
-                                 button("Meld fra om bildet", lambda: self.act(self.show_report), None, "small", 42))
+                                 self.report_button)
         # scanned twice
         self.twice_text = QLabel(objectName="message", wordWrap=True)
         self.twice_go = go("Ja, prøv igjen", self.not_moved)
@@ -346,6 +365,22 @@ class Window(QWidget):
                   button("Hopp over", lambda: self.act(lambda: self.report("")))))
         return self.report_page
 
+    # ---- help ----
+    def screen_name(self):
+        """The name that this screen has in tour.py. Empty if there is no help for it."""
+        page = self.pages.currentWidget()
+        return ("tags" if page is self.tag_page else self.find_page.screen_name() if page is self.find_page
+                else self.step_name if self.pages.currentIndex() else "start")
+
+    def show_help(self):
+        self.tour_timer.stop()
+        self.tour.start(self.screen_name())
+
+    def screen_changed(self):
+        """Point at what he has not seen on this screen."""
+        self.tour.stop()
+        self.tour_timer.start()
+
     # ---- start page ----
     def show_start(self):
         self.not_kept()
@@ -356,6 +391,7 @@ class Window(QWidget):
             b.setEnabled(False)
         self.ask_check.emit()
         self.search.start()
+        self.screen_changed()
 
     def on_found(self, found):
         if self.pages.currentIndex() == 0:
@@ -471,16 +507,24 @@ class Window(QWidget):
     def step_changed(self):
         self.changed_at = time.monotonic()
 
-    def show_step(self, page, boxes=True):
+    def show_step(self, page, boxes=True, name=""):
+        """name is for the help, and is not needed for the pages that always show the same."""
         self.step_changed()
+        if page is self.picture_page:
+            name = "keep" if self.sides.currentWidget() is self.keep_side else "twice"
+        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: "ask"}.get(page, "")
         self.pages.setCurrentIndex(1)
         self.steps.setCurrentWidget(page)
-        self.top.setVisible(boxes)
+        self.top.setVisible(boxes or self.step_name in SCREENS)
+        self.work_help.setVisible(self.step_name in SCREENS)
+        self.count.setVisible(boxes)
+        self.row_bar.setVisible(boxes)
         self.count.setText("Negativer" if self.negative else "Lysbilder")
         last = page is self.ask_page and not self.scanning      # no picture is next
         self.row_bar.show_row(self.row, 0 if last else self.slot, self.length)
         if page is not self.ask_page:
             self.setFocus()     # so that Enter and space do not press a button by accident
+        self.screen_changed()
 
     def begin(self, negative, switched=False):
         self.search.stop()
@@ -523,7 +567,7 @@ class Window(QWidget):
             else (f"Tilbake til bilde {n - 1}", self.back_to_picture) if can_go_back else None,
             right=None if first else ("Det er ikke flere bilder på raden" if self.negative
                                       else "Det er ikke flere lysbilder", self.finish_row))
-        self.show_step(self.move_page)
+        self.show_step(self.move_page, name="insert" if first else "move")
 
     def back_to_picture(self):
         """Look at the last picture again, after it was kept or skipped."""
@@ -748,7 +792,7 @@ class Window(QWidget):
         self.talk_page.fill(f"Bilde {n} er forkastet", "Hva vil du gjøre nå?",
                             go=(f"Skann bilde {n} på nytt", self.scan), other=(more, self.skip),
                             left=("Angre, hent bildet tilbake", self.take_back), icon="undo")
-        self.show_step(self.talk_page)
+        self.show_step(self.talk_page, name="discarded")
 
     def take_back(self):
         self.undo()
@@ -911,7 +955,7 @@ class Window(QWidget):
             go=("Nei, raden er ferdig", self.finish_row), scan=False,
             other=("Ja, skann ett bilde til", self.longer) if self.length < 6 else None,
             left=(f"Tilbake til bilde {self.slot}", self.back_to_picture))
-        self.show_step(self.talk_page)
+        self.show_step(self.talk_page, name="full")
 
     def longer(self):
         self.length += 1
@@ -938,7 +982,7 @@ class Window(QWidget):
             left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
                   lambda: self.begin(not self.negative, switched=True)),
             right=("Avslutt for i dag", self.show_end), icon="slide" if self.negative else "film")
-        self.show_step(self.move_page, boxes=False)
+        self.show_step(self.move_page, boxes=False, name="new")
 
     def scan_new(self):
         self.new_row()
@@ -958,10 +1002,12 @@ class Window(QWidget):
     def change_tags(self, paths):
         self.tag_page.start(paths)
         self.pages.setCurrentWidget(self.tag_page)
+        self.screen_changed()
 
     def back_to_find(self):
-        self.find_page.start(clear=False)
+        self.find_page.resume()
         self.pages.setCurrentWidget(self.find_page)
+        self.screen_changed()
 
     def closeEvent(self, event):
         self.save_pending()
@@ -969,6 +1015,7 @@ class Window(QWidget):
             self.save_answers(self.ask_page.so_far())
         if self.pages.currentWidget() is self.tag_page:
             self.tag_page.save()
+        self.find_page.leave()
         if self.reporting:
             self.reporting.join(60)      # finish the report first
         self.search.stop()
