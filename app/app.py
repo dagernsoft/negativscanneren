@@ -1,0 +1,903 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Negativscanneren: simple scanning of negatives and slides."""
+import logging
+import logging.handlers
+import platform
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QFile, QLockFile, QSize, QStandardPaths, QStringListModel, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QIcon, QImage, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QCompleter, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
+
+import imaging
+import tags
+import updates
+from scanning import NOT_FOUND, ScannerWorker
+from steps import Cassette, RowBar, ScanPicture, StepPage
+from tagpages import DECADES, FindPage, TagPage
+from tags import KINDS, Library
+from widgets import STYLE, GoButton, Preview, button
+
+log = logging.getLogger("negativscanneren")
+HERE = Path(__file__).resolve().parent
+
+
+def recycle(path):
+    """Move a file to the recycle bin. True if that worked."""
+    file = QFile(str(path))
+    if file.moveToTrash():
+        return True
+    log.warning("Recycle bin: %s", file.errorString())
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class Operation(ctypes.Structure):
+        _fields_ = [("window", wintypes.HWND), ("what", wintypes.UINT), ("source", wintypes.LPCWSTR),
+                    ("target", wintypes.LPCWSTR), ("flags", wintypes.WORD), ("aborted", wintypes.BOOL),
+                    ("names", wintypes.LPVOID), ("title", wintypes.LPCWSTR)]
+
+    # Delete, with undo, without questions. Windows asks only if it cannot be undone.
+    operation = Operation(None, 3, str(path) + "\0", None, 0x40 | 0x10 | 0x4 | 0x400 | 0x4000, False, None, None)
+    result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
+    log.info("Recycle bin, second way: %s", result)
+    return result == 0 and not operation.aborted
+
+
+class Window(QWidget):
+    ask_check = Signal()
+    ask_scan = Signal(bool, bool, bool)
+    ask_close = Signal()
+
+    def __init__(self, root, cache, simulate=False, update=None):
+        super().__init__()
+        self.setWindowTitle(f"Negativscanneren {updates.VERSION}")
+        self.data = Path(cache).parent      # the log and the downloaded update are here too
+        self.restart = False     # start again after closing, with another version
+        self.root = Path(root)
+        self.negative = True
+        self.scanning = False
+        self.saved = []          # pictures kept from this row
+        self.row = {}            # number in the cassette -> small picture, or None if it was skipped
+        self.slot, self.length = 1, 4
+        self.looks = {}          # number -> tiny copy, to notice a picture that is scanned twice
+        self.old_looks = []      # the same from the row before
+        self.last_kind = ""
+        self.last_tags = None    # place and decade of the row before
+        self.changed_at = 0.0    # when the last step came up
+        self.result = None       # last scan: finished picture and original, before any changes
+        self.path = None
+        self.dpi = 1800
+        self.mirror = False      # kept for the rest of the row
+        self.reset_changes()
+
+        self.library = Library(self.root, cache)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self._start_page())
+        self.pages.addWidget(self._work_page())
+        self.tag_page = TagPage(self.library)
+        self.find_page = FindPage(self.library)
+        self.pages.addWidget(self.tag_page)
+        self.pages.addWidget(self.find_page)
+        self.tag_page.closed.connect(self.back_to_find)
+        self.find_page.closed.connect(self.show_start)
+        self.find_page.edit_tags.connect(self.change_tags)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 14, 24, 14)
+        layout.addWidget(self.pages)
+
+        self.thread = QThread()
+        self.worker = ScannerWorker(simulate, Path(cache).parent)
+        self.worker.moveToThread(self.thread)
+        self.ask_check.connect(self.worker.check)
+        self.ask_scan.connect(self.worker.scan)
+        self.ask_close.connect(self.worker.close, Qt.BlockingQueuedConnection)
+        self.worker.found.connect(self.on_found)
+        self.worker.progress.connect(self.on_progress)
+        self.worker.finished.connect(self.on_finished)
+        self.worker.failed.connect(self.on_stopped)
+        self.worker.cancelled.connect(self.on_cancelled)
+        self.thread.start()
+
+        self.search = QTimer(self, interval=3000)
+        self.search.timeout.connect(self.ask_check)
+        self.save_timer = QTimer(self, interval=500, singleShot=True)
+        self.save_timer.timeout.connect(self.save)
+        if update:
+            self.show_update(update)
+        else:
+            self.show_start()
+
+    # ---- pages ----
+    def _start_page(self):
+        page = QWidget()
+        title = QLabel("Hva vil du skanne?", objectName="title", alignment=Qt.AlignCenter)
+        self.kind_buttons = []
+        row = QHBoxLayout()
+        row.setSpacing(24)
+        row.addStretch()
+        for text, icon, negative in (("Negativer", "film", True), ("Lysbilder", "slide", False)):
+            b = QToolButton(text=text, icon=QIcon(f"icons:{icon}.png"), iconSize=QSize(64, 64),
+                            toolButtonStyle=Qt.ToolButtonTextUnderIcon)
+            b.setFixedSize(330, 180)
+            b.clicked.connect(lambda _=False, n=negative: self.begin(n))
+            self.kind_buttons.append(b)
+            row.addWidget(b)
+        row.addStretch()
+        self.status = QLabel(objectName="message", alignment=Qt.AlignCenter, wordWrap=True)
+        self.status.setMinimumHeight(64)
+        self.clean = QCheckBox("Fjern støv og riper (tar omtrent dobbelt så lang tid)", checked=True)
+        self.large = QCheckBox("Ekstra store bilder (tar lengre tid)")
+        choices = QVBoxLayout()
+        choices.setSpacing(4)
+        choices.addWidget(self.clean)
+        choices.addWidget(self.large)
+        middle = QHBoxLayout()
+        middle.addStretch()
+        middle.addLayout(choices)
+        middle.addStretch()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+        layout.addStretch(1)
+        layout.addWidget(title)
+        layout.addWidget(self.status)
+        layout.addLayout(row)
+        layout.addSpacing(6)
+        layout.addLayout(middle)
+        layout.addStretch(2)
+        foot = QGridLayout()
+        foot.addWidget(button("Finn bilder", self.show_find, "search"), 0, 1, Qt.AlignCenter)
+        foot.addWidget(button(f"Versjon {updates.VERSION}", self.show_version, style="version", height=36), 0, 2,
+                       Qt.AlignRight | Qt.AlignBottom)
+        foot.setColumnStretch(0, 1)
+        foot.setColumnStretch(2, 1)
+        layout.addLayout(foot)
+        return page
+
+    def _work_page(self):
+        """The scanning. The boxes at the top stay, and the steps change below them."""
+        page = QWidget()
+        self.count = QLabel(objectName="small")
+        self.row_bar = RowBar()
+        self.top = QWidget()
+        top = QHBoxLayout(self.top)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.addWidget(self.count)
+        top.addStretch()
+        top.addWidget(self.row_bar)
+        self.cassette = Cassette()
+        self.move_page = StepPage(self.act, self.cassette)
+        self.talk_page = StepPage(self.act)
+        self.steps = QStackedWidget()
+        for step in (self.move_page, self._scanning_page(), self._picture_page(), self.talk_page,
+                     self._place_page(), self._year_page()):
+            self.steps.addWidget(step)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self.top)
+        layout.addWidget(self.steps, 1)
+        return page
+
+    def _scanning_page(self):
+        self.scanning_page = QWidget()
+        self.scanning_title = QLabel(objectName="step", alignment=Qt.AlignCenter)
+        self.message = QLabel(objectName="message", alignment=Qt.AlignCenter)
+        self.bar = QProgressBar()
+        self.bar.setFixedWidth(600)
+        self.cancel_button = button("Avbryt", self.stop_scan, "cancel")
+        layout = QVBoxLayout(self.scanning_page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addStretch(1)
+        layout.addWidget(ScanPicture(), alignment=Qt.AlignHCenter)
+        layout.addWidget(self.scanning_title)
+        layout.addWidget(self.message)
+        layout.addWidget(self.bar, alignment=Qt.AlignHCenter)
+        layout.addStretch(1)
+        layout.addWidget(self.cancel_button, alignment=Qt.AlignLeft)
+        return self.scanning_page
+
+    def _picture_page(self):
+        """The picture, and beside it: keep or discard, the category, or is it scanned twice."""
+        self.picture_page = QWidget()
+        self.preview = Preview()
+        self.view_button = button("Vis originalen", self.switch_view, "eye", "small", 42)
+        self.view_button.setCheckable(True)
+        self.keep_button = button("Behold originalen", self.keep_version, None, "small", 42)
+        self.fit_button = button("Hele bildet", self.preview.fit, "fit", "small", 42)
+        self.hint = QLabel("Rull med musen for å zoome", objectName="small")
+        self.preview.zoomed.connect(lambda _: self.show_tools())
+        tools = QWidget()       # keeps its height when the buttons come and go
+        tools.setMinimumHeight(42)
+        under = QHBoxLayout(tools)
+        under.setContentsMargins(0, 0, 0, 0)
+        under.addWidget(self.view_button)
+        under.addWidget(self.keep_button)
+        under.addStretch()
+        under.addWidget(self.hint)
+        under.addWidget(self.fit_button)
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        left.addWidget(self.preview, 1)
+        left.addWidget(tools)
+
+        def side(title, *widgets):
+            box = QWidget()
+            layout = QVBoxLayout(box)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(8)
+            label = QLabel(title, objectName="ask", wordWrap=True)
+            layout.addWidget(label)
+            for w in widgets:
+                layout.addStretch(1) if w is None else layout.addWidget(w)
+            self.sides.addWidget(box)
+            return box, label
+
+        def go(text, action):
+            b = GoButton(text)
+            b.clicked.connect(lambda: self.act(action))
+            return b
+
+        def other(text, action, icon=None, style="wide", height=58):
+            return button(text, lambda: self.act(action), icon, style, height)
+
+        self.sides = QStackedWidget()
+        self.sides.setFixedWidth(360)
+        # keep or discard
+        self.edit_buttons = [button("Lysere", lambda: self.edit(light=1), "lighter"),
+                             button("Mørkere", lambda: self.edit(light=-1), "darker"),
+                             button("Roter", lambda: self.edit(turn=1), "rotate"),
+                             button("Speilvend", self.flip, "mirror")]
+        self.undo_button = button("Angre", self.undo, "undo")
+        edits = QWidget()
+        grid = QGridLayout(edits)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(8)
+        for i, b in enumerate((*self.edit_buttons, self.undo_button)):
+            grid.addWidget(b, i // 2, i % 2)
+        self.yes_button = go("Behold", self.keep)
+        self.discard_button = other("Forkast", self.drop, "discard")
+        self.note = QLabel(objectName="small", wordWrap=True)
+        self.keep_side, _ = side("Vil du beholde bildet?", self.yes_button, self.discard_button, self.note, None,
+                                 QLabel("Endre bildet først, hvis du vil", objectName="small"), edits)
+        # category
+        self.same_kind = QPushButton(objectName="go")
+        self.same_kind.setMinimumHeight(118)
+        self.same_kind.clicked.connect(lambda: self.act(lambda: self.set_kind(self.last_kind)))
+        self.kind_choices = {k: other(k, lambda k=k: self.set_kind(k)) for k in KINDS}
+        self.kind_error = QLabel(objectName="error", wordWrap=True)
+        self.kind_side, _ = side("Hva slags bilde er dette?", self.same_kind, *self.kind_choices.values(),
+                                 self.kind_error, None, other("Tilbake", self.show_keep, "back", "", 50))
+        # scanned twice
+        self.twice_text = QLabel(objectName="message", wordWrap=True)
+        self.twice_go = go("Ja, prøv igjen", self.not_moved)
+        self.twice_new = other("Nei, det er et nytt bilde", self.show_keep)
+        self.twice_side, self.twice_title = side("", self.twice_text, self.twice_go, self.twice_new, None)
+
+        layout = QHBoxLayout(self.picture_page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(24)
+        layout.addLayout(left, 1)
+        layout.addWidget(self.sides)
+        return self.picture_page
+
+    def _question(self, title, *rows, foot):
+        """A page with a question in the middle. rows are widgets, foot is (left, right)."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addStretch(1)
+        layout.addWidget(QLabel(title, objectName="step", alignment=Qt.AlignCenter))
+        for w in rows:
+            w.setFixedWidth(880)
+            layout.addWidget(w, alignment=Qt.AlignHCenter)
+        layout.addStretch(1)
+        below = QHBoxLayout()
+        below.addWidget(foot[0])
+        below.addStretch()
+        if foot[1]:
+            below.addWidget(foot[1])
+        layout.addLayout(below)
+        return page
+
+    @staticmethod
+    def _grid(buttons, columns):
+        box = QWidget()
+        grid = QGridLayout(box)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(12)
+        for i, b in enumerate(buttons):
+            grid.addWidget(b, i // columns, i % columns)
+        return box
+
+    def _place_page(self):
+        self.same_row = GoButton()
+        self.same_row.clicked.connect(lambda: self.act(lambda: self.tag_row(*self.last_tags)))
+        self.places = [button("", lambda i=i: self.act(lambda: self.show_year(self.places[i].property("word"))),
+                              style="wide", height=66) for i in range(3)]
+        self.place_edit = QLineEdit(placeholderText="Et annet sted", maxLength=60)
+        self.place_edit.setMinimumHeight(58)
+        self.place_words = QStringListModel(self)
+        completer = QCompleter(self.place_words, self, caseSensitivity=Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        self.place_edit.setCompleter(completer)
+        self.place_next = button("Neste", lambda: self.act(self.typed_place), style="next", height=58)
+        self.place_edit.textChanged.connect(lambda text: self.place_next.setEnabled(bool(tags.tidy(text))))
+        self.place_edit.returnPressed.connect(self.place_next.click)
+        typed = QWidget()
+        row = QHBoxLayout(typed)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        row.addWidget(self.place_edit, 1)
+        row.addWidget(self.place_next)
+        self.place_page = self._question(
+            "Hvor er bildene tatt?", self.same_row, self._grid(self.places, 3), typed,
+            foot=(button("Tilbake", lambda: self.act(self.before_place), "back"),
+                  button("Vet ikke", lambda: self.act(lambda: self.show_year("")))))
+        return self.place_page
+
+    def _year_page(self):
+        self.years = {d: button(f"{d}-årene" if d else "Vet ikke", lambda d=d: self.act(lambda: self.tag_row(self.place, d)),
+                                style="wide", height=66) for d in (*DECADES, 0)}
+        self.year_page = self._question("Omtrent når?", self._grid(self.years.values(), 4),
+                                        foot=(button("Tilbake", lambda: self.act(self.show_place), "back"), None))
+        return self.year_page
+
+    # ---- start page ----
+    def show_start(self):
+        self.pages.setCurrentIndex(0)
+        self.result = self.path = None
+        self.status.setText("Ser etter skanneren …")
+        for b in self.kind_buttons:
+            b.setEnabled(False)
+        self.ask_check.emit()
+        self.search.start()
+
+    def on_found(self, found):
+        if self.pages.currentIndex() == 0:
+            self.status.setText("Skanneren er klar." if found else NOT_FOUND)
+            for b in self.kind_buttons:
+                b.setEnabled(found)
+
+    # ---- versions ----
+    def show_update(self, update):
+        news = str(update.get("news", "")).strip()
+        self.talk_page.fill("Det finnes en ny versjon", "\n".join(filter(None, (
+            news, "Det tar noen sekunder. Bildene dine blir ikke endret."))),
+            go=("Oppdater nå", self.update_now), scan=False, other=("Senere", self.show_start))
+        self.show_step(self.talk_page, boxes=False)
+
+    def update_now(self):
+        self.change_version(updates.install(self.data / "oppdatering"), "Oppdateringen ble ikke installert",
+                            "Du kan bruke programmet som før.")
+
+    def show_version(self):
+        """Go back to the version before this one, if this one does not work well."""
+        self.search.stop()
+        older, newer = updates.others()
+        self.talk_page.fill(
+            f"Du bruker versjon {updates.VERSION}",
+            "Virker den dårlig, kan du gå tilbake til den forrige. Bildene dine blir ikke endret." if older else "",
+            go=("Til forsiden", self.show_start), scan=False,
+            other=(f"Gå tilbake til versjon {older}", lambda: self.change_version(updates.go_back())) if older else None,
+            right=(f"Bruk versjon {newer} igjen", lambda: self.change_version(updates.use_again(newer))) if newer else None)
+        self.show_step(self.talk_page, boxes=False)
+
+    def change_version(self, worked, title="Versjonen ble ikke byttet", text="Prøv å starte PC-en på nytt."):
+        if worked:
+            self.restart = True
+            self.close()
+        else:
+            self.talk_page.fill(title, text, go=("Gå videre", self.show_start), scan=False)
+            self.show_step(self.talk_page, boxes=False)
+
+    # ---- from one step to the next ----
+    PAUSE = 0.4         # seconds. A double-click must not answer the next question too.
+
+    def act(self, action):
+        if time.monotonic() - self.changed_at >= self.PAUSE:
+            action()
+
+    def show_step(self, page, boxes=True):
+        self.changed_at = time.monotonic()
+        self.pages.setCurrentIndex(1)
+        self.steps.setCurrentWidget(page)
+        self.top.setVisible(boxes)
+        self.count.setText("Negativer" if self.negative else "Lysbilder")
+        asking = page in (self.place_page, self.year_page)       # no picture is next
+        self.row_bar.show_row(self.row, 0 if asking else self.slot, self.length)
+        self.setFocus()         # so that Enter and space do not press a button by accident
+
+    def begin(self, negative):
+        self.search.stop()
+        self.negative = negative
+        self.looks = {}
+        self.new_row()
+        self.show_move()
+
+    def new_row(self):
+        self.old_looks = list(self.looks.values())
+        self.saved, self.row, self.looks = [], {}, {}
+        self.slot, self.length = 1, 4
+        self.mirror = False
+        self.result = self.path = None
+        self.reset_changes()
+
+    def show_move(self):
+        """Ask for the cassette to be moved to the next picture, or put in."""
+        n = self.slot
+        first = n == 1
+        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
+        what = "filmen" if self.negative else "lysbildene"
+        can_go_back = self.result is not None and self.result_slot == n - 1
+        self.move_page.fill(
+            "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
+            f"Den blanke siden av {what} skal ligge opp." if first else "",
+            go=(f"Kassetten er {'inne' if first else 'flyttet'}. Skann bilde {n}", self.scan),
+            left=("Tilbake", self.show_start) if first
+            else (f"Tilbake til bilde {n - 1}", self.back_to_picture) if can_go_back else None,
+            right=None if first else ("Det er ikke flere bilder på raden" if self.negative
+                                      else "Det er ikke flere lysbilder", self.finish_row))
+        self.show_step(self.move_page)
+
+    def back_to_picture(self):
+        """Look at the last picture again, after it was kept or skipped."""
+        if self.slot not in self.row:
+            self.slot -= 1
+        self.row.pop(self.slot, None)
+        self.looks.pop(self.slot, None)
+        if self.path in self.saved:
+            self.saved.remove(self.path)
+        if self.discarded:
+            self.show_discarded()
+        else:
+            self.show_keep()
+
+    # ---- scanning ----
+    def scan(self):
+        self.save_pending()
+        self.scanning = True
+        self.worker.cancel.clear()
+        self.scanning_title.setText(f"Skanner bilde {self.slot}")
+        self.message.setText("Gjør klar skanneren. La kassetten stå i ro.")
+        self.cancel_button.setEnabled(True)
+        self.bar.setRange(0, 0)
+        self.show_step(self.scanning_page)
+        self.ask_scan.emit(self.negative, self.clean.isChecked(), self.large.isChecked())
+
+    def stop_scan(self):
+        self.cancel_button.setEnabled(False)
+        self.message.setText("Avbryter …")
+        self.worker.cancel.set()
+
+    def on_progress(self, percent):
+        if self.worker.cancel.is_set():
+            return
+        self.bar.setRange(0, 100)
+        self.bar.setValue(percent)
+        self.message.setText("La kassetten stå i ro." if percent < 100 else "Lager bildet …")
+
+    def on_finished(self, result, dpi):
+        self.scanning = False
+        self.result, self.result_slot, self.dpi = result, self.slot, dpi
+        self.reset_changes()
+        try:
+            self.path = imaging.new_file(self.root, self.negative)
+        except OSError:
+            log.exception("No folder")
+            self.path = None
+        if not (self.path and self.save()):
+            self.result = self.path = None
+            self.on_stopped("Bildet ble ikke lagret.\nEr disken full?")
+            return
+        self.look = imaging.small_grey(result.picture)
+        twice = next((n for n, look in self.looks.items() if imaging.same_picture(look, self.look)), 0)
+        if twice or any(imaging.same_picture(look, self.look) for look in self.old_looks):
+            self.show_twice(twice)
+        else:
+            self.show_keep()
+
+    def on_cancelled(self):        # not a lambda: that would run on the thread of the scanner
+        self.on_stopped("Skanningen er avbrutt")
+
+    def on_stopped(self, text):
+        """The scan did not give a picture."""
+        self.scanning = False
+        title, _, more = text.partition("\n")
+        self.talk_page.fill(title.rstrip("."), more, go=(f"Skann bilde {self.slot} på nytt", self.scan),
+                            left=("Avslutt", self.finish_row if self.saved else self.show_start))
+        self.show_step(self.talk_page)
+
+    # ---- the picture ----
+    def show_side(self, side):
+        self.sides.setCurrentWidget(side)
+        self.view = self.original
+        self.show_picture()
+        self.show_step(self.picture_page)
+
+    def show_keep(self):
+        self.say("")
+        self.show_side(self.keep_side)
+
+    def show_twice(self, n):
+        self.twice_title.setText(f"Dette ligner på bilde {n}" if n else "Dette bildet ligner på et fra forrige rad")
+        self.twice_text.setText("Har du glemt å flytte kassetten?" if n else "Har du glemt å bytte rad?" if self.negative
+                                else "Har du glemt å bytte lysbilder?")
+        self.show_side(self.twice_side)
+
+    def not_moved(self):
+        """The same picture was scanned twice. Remove this one, and ask for the cassette to be moved."""
+        if self.discard():
+            self.result = self.path = None
+            self.show_move()
+        else:
+            self.show_keep()
+            self.say("Bildet ble ikke forkastet. Er det åpent i et annet program?")
+
+    def show_tools(self):
+        """Show the buttons that can be used just now."""
+        if self.result is None:
+            return
+        self.undo_button.setEnabled(bool(self.history))
+        editing = self.sides.currentWidget() is self.keep_side
+        zoomed = self.preview.zoom > 1
+        self.view_button.setVisible(editing)
+        self.view_button.setChecked(self.view)
+        self.view_button.setText("  Vis ferdig bilde" if self.view else "  Vis originalen")
+        self.keep_button.setVisible(editing and self.view != self.original)
+        self.keep_button.setText("Behold originalen" if self.view else "Behold ferdig bilde")
+        self.hint.setVisible(not zoomed and self.keep_button.isHidden())
+        # On a narrow screen there is no room for all three. A double-click does the same.
+        self.fit_button.setVisible(zoomed and (self.keep_button.isHidden() or self.width() >= 1060))
+
+    def keep(self):
+        """Keep the picture, and ask for the category. Before the first choice there is no previous one."""
+        self.save_pending()
+        self.kind_error.hide()
+        self.same_kind.setVisible(bool(self.last_kind))
+        self.same_kind.setText(f"Samme som forrige:\n{self.last_kind}")
+        for kind, b in self.kind_choices.items():
+            b.setVisible(kind != self.last_kind)
+        self.show_side(self.kind_side)
+
+    def set_kind(self, kind):
+        if self.library.update([self.path], kind=kind) and self.kind_error.isHidden():
+            self.kind_error.setText("Bildet ble ikke merket. Er det åpent i et annet program? Prøv igjen.")
+            self.kind_error.show()      # the second time, go on without the tag
+            return
+        self.last_kind = kind
+        self.saved.append(self.path)
+        picture = self.result.original if self.original else self.result.picture
+        step = max(1, max(picture.shape[:2]) // 400)
+        small = imaging.adjust(picture[::step, ::step], self.light, self.turns, self.mirror)
+        h, w, _ = small.shape
+        self.row[self.slot] = QPixmap.fromImage(QImage(small.data, w, h, 3 * w, QImage.Format_RGB888))
+        self.next_picture()
+
+    def drop(self):
+        if self.discard():
+            self.show_discarded()
+
+    def show_discarded(self):
+        n = self.slot
+        more = f"Gå videre til bilde {n + 1}" if n < self.length else "Gå videre"
+        self.talk_page.fill(f"Bilde {n} er forkastet", "Hva vil du gjøre nå?",
+                            go=(f"Skann bilde {n} på nytt", self.scan), other=(more, self.skip),
+                            left=("Angre, hent bildet tilbake", self.take_back), undo=True)
+        self.show_step(self.talk_page)
+
+    def take_back(self):
+        self.undo()
+        if not self.discarded:
+            note = self.note.text()
+            self.show_keep()
+            self.say(note)
+
+    def skip(self):
+        self.row[self.slot] = None
+        self.next_picture()
+
+    def next_picture(self):
+        self.looks[self.slot] = self.look
+        if self.slot < self.length:
+            self.slot += 1
+            self.show_move()
+        elif self.negative:
+            self.show_full()
+        else:
+            self.finish_row()
+
+    # ---- changing the picture ----
+    def reset_changes(self):
+        """Begin with a new picture. Speilvend is kept for the whole row."""
+        self.light = self.turns = 0
+        self.original = False    # the original is saved, not the finished picture
+        self.discarded = False
+        self.view = False        # the original is showing
+        self.history = []        # earlier states, for Angre
+        self.tags = None         # tags of this picture, while it is discarded
+
+    def state(self):
+        return self.light, self.turns, self.mirror, self.original, self.discarded
+
+    def edit(self, light=0, turn=0):
+        if self.result is None or self.discarded:
+            return
+        before = self.state()
+        self.light = max(-5, min(5, self.light + light))
+        self.turns = (self.turns + turn) % 4
+        self.changed(before)
+
+    def flip(self):
+        """Mirror this picture, and the rest of the row: they are usually from the same strip."""
+        if self.result is None or self.discarded:
+            return
+        before = self.state()
+        self.mirror = not self.mirror
+        self.turns = -self.turns % 4    # so that a turned picture is flipped sideways too
+        self.changed(before)
+        self.say("Bildet er speilvendt. Det gjelder også resten av raden."
+                 if self.mirror else "Bildet er ikke speilvendt lenger.")
+
+    def changed(self, before):
+        if self.state() != before:
+            self.history.append(before)
+            self.show_picture(keep=self.turns == before[1] and self.mirror == before[2])
+            self.save_timer.start()
+
+    def switch_view(self):
+        """Switch between the finished picture and the original, without changing what is saved."""
+        self.view = not self.view
+        self.show_picture(keep=True)
+        self.say("Dette er skanningen uten rens og beskjæring." if self.view else "Dette er det ferdige bildet.")
+
+    def keep_version(self):
+        """Save the version that is showing."""
+        self.history.append(self.state())
+        self.original = self.view
+        self.save_timer.stop()
+        if self.save():
+            self.say("Originalen er lagret i stedet for det ferdige bildet."
+                     if self.original else "Det ferdige bildet er lagret igjen.")
+        self.show_tools()
+
+    def discard(self):
+        """Move the picture to the recycle bin. Angre brings it back until the next scan. True if it worked."""
+        if self.result is None or self.discarded or self.path is None:
+            return False
+        self.save_pending()
+        try:
+            self.tags = tags.read(self.path)
+            moved = recycle(self.path)
+        except OSError:     # the file is gone already
+            moved = False
+        if not moved and self.path.exists():
+            log.error("Could not discard %s", self.path.name)
+            self.say("Bildet ble ikke forkastet. Er det åpent i et annet program?")
+            return False
+        self.history.append(self.state())
+        self.discarded = True
+        return True
+
+    def undo(self):
+        if not self.history:
+            return
+        was = self.state()
+        self.light, self.turns, self.mirror, self.original, self.discarded = self.history.pop()
+        self.view = self.original
+        self.show_picture(keep=(self.turns, self.mirror, self.discarded) == (was[1], was[2], was[4]))
+        if was[4]:      # it was discarded
+            if self.save():
+                self.say("Bildet er tilbake.")
+        else:
+            self.save_timer.start()
+            self.say("Endringen er angret.")
+        self.show_tools()
+
+    def say(self, text):
+        self.note.setText(text)
+
+    def show_picture(self, keep=False):
+        if self.result is None:
+            return
+        picture = self.result.original if self.view else self.result.picture
+        self.preview.show_picture(picture, self.light, self.turns, self.mirror, self.place_in_original(), keep)
+        self.show_tools()
+
+    def place_in_original(self):
+        """(y, x) of the picture that is showing, inside the original as it is turned now."""
+        if self.view:
+            return 0, 0
+        (top, left), (h, w), (oh, ow) = self.result.at, self.result.picture.shape[:2], self.result.original.shape[:2]
+        right, bottom = ow - left - w, oh - top - h
+        if self.mirror:
+            left, right = right, left
+        for _ in range(self.turns):
+            top, right, bottom, left = left, top, right, bottom
+        return top, left
+
+    def save(self):
+        if self.result is None or self.path is None or self.discarded:
+            return False
+        picture = self.result.original if self.original else self.result.picture
+        try:
+            # It may have been tagged already, before going back to it.
+            words = tags.read(self.path) if self.path.exists() else self.tags
+            imaging.save(imaging.adjust(picture, self.light, self.turns, self.mirror), self.path, self.dpi)
+            if words and words != tags.Tags():
+                tags.write(self.path, words)
+            return True
+        except (OSError, ValueError):
+            log.exception("Could not save")
+            self.say("Bildet ble ikke lagret. Er disken full?")
+            return False
+
+    def save_pending(self):
+        if self.save_timer.isActive():
+            self.save_timer.stop()
+            self.save()
+
+    # ---- the end of a row ----
+    def show_full(self):
+        self.talk_page.fill(
+            "Alle bildene på raden er skannet", "Er det flere bilder på denne raden?",
+            go=("Nei, raden er ferdig", self.finish_row), scan=False,
+            other=("Ja, skann ett bilde til", self.longer) if self.length < 6 else None,
+            left=(f"Tilbake til bilde {self.slot}", self.back_to_picture))
+        self.show_step(self.talk_page)
+
+    def longer(self):
+        self.length += 1
+        self.slot = self.length
+        self.show_move()
+
+    def finish_row(self):
+        self.save_pending()
+        if self.saved:
+            self.show_place()
+        else:
+            self.show_new()
+
+    def before_place(self):
+        if self.slot not in self.row:
+            self.show_move()
+        elif self.negative:
+            self.show_full()
+        else:
+            self.back_to_picture()
+
+    def show_place(self):
+        self.library.refresh()
+        used = self.library.used("place")
+        self.place_words.setStringList(used)
+        for i, b in enumerate(self.places):
+            word = used[i] if i < len(used) else ""
+            b.setProperty("word", word)
+            b.setText((word if len(word) <= 20 else word[:19] + "…").replace("&", "&&"))
+            b.setVisible(bool(word))
+        self.same_row.setVisible(self.last_tags is not None)
+        if self.last_tags:
+            place, decade = self.last_tags
+            text = ", ".join(w for w in (place if len(place) <= 24 else place[:23] + "…",
+                                         f"{decade}-årene" if decade else "") if w)
+            self.same_row.setText(f"Samme som forrige {'rad' if self.negative else 'gang'}: {text}".replace("&", "&&"))
+        self.place_edit.clear()
+        self.place_next.setEnabled(False)
+        self.show_step(self.place_page)
+
+    def typed_place(self):
+        self.show_year(self.library.spelling("place", self.place_edit.text()))
+
+    def show_year(self, place):
+        self.place = place
+        self.show_step(self.year_page)
+
+    def tag_row(self, place, decade):
+        """Tag everything that was kept from this row, and ask for the next one."""
+        changes = {name: value for name, value in (("place", place), ("decade", decade)) if value}
+        failed = self.library.update(self.saved, **changes) if changes else []
+        if changes:
+            self.last_tags = place, decade
+        self.show_new(bool(failed))
+
+    def show_new(self, failed=False):
+        n = self.slot if self.slot in self.row else max(1, self.slot - 1)     # where the cassette is now
+        self.cassette.show_move("new", self.row, n, self.length, self.negative)
+        what = ("Raden er lagret. Sett inn neste rad" if self.negative else "Bildene er lagret. Sett inn nye lysbilder"
+                ) if self.saved else "Sett inn neste rad" if self.negative else "Sett inn nye lysbilder"
+        self.move_page.fill(
+            what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
+            go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
+            right=("Avslutt for i dag", self.show_end))
+        self.show_step(self.move_page, boxes=False)
+
+    def scan_new(self):
+        self.new_row()
+        self.scan()
+
+    def show_end(self):
+        self.talk_page.fill("Ferdig for i dag", "Bildene er lagret på PC-en. Ta kassetten ut av skanneren.",
+                            go=("Til forsiden", self.show_start), scan=False)
+        self.show_step(self.talk_page, boxes=False)
+
+    # ---- finding pictures ----
+    def show_find(self):
+        self.search.stop()
+        self.find_page.start()
+        self.pages.setCurrentWidget(self.find_page)
+
+    def change_tags(self, paths):
+        self.tag_page.start(paths)
+        self.pages.setCurrentWidget(self.tag_page)
+
+    def back_to_find(self):
+        self.find_page.start(clear=False)
+        self.pages.setCurrentWidget(self.find_page)
+
+    def closeEvent(self, event):
+        self.save_pending()
+        if self.pages.currentWidget() is self.tag_page:
+            self.tag_page.save()
+        self.search.stop()
+        self.worker.cancel.set()     # stops a scan that is running, and parks the scanner
+        self.ask_close.emit()
+        self.thread.quit()
+        self.thread.wait(20000)
+        event.accept()
+
+
+def works(app):
+    """Tell start.py that this version works, or stop, so that it goes back to the one before."""
+    try:
+        updates.works()
+    except Exception:
+        log.exception("This version does not work")
+        if updates.others()[0]:
+            app.exit(3)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("Negativscanneren")
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLE)
+    app.setWindowIcon(QIcon(str(HERE / "icon.ico")))
+    data = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    data.mkdir(parents=True, exist_ok=True)
+    handler = logging.handlers.RotatingFileHandler(data / "logg.txt", maxBytes=1_000_000,
+                                                   backupCount=2, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, handlers=[handler],
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    sys.excepthook = lambda *e: log.critical("Unexpected error", exc_info=e)
+    log.info("Start: version %s, %s, Python %s", updates.VERSION, platform.platform(), platform.python_version())
+
+    lock = QLockFile(str(data / "running.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(100):
+        QMessageBox.information(None, "Negativscanneren", "Negativscanneren er allerede åpen.")
+        return 0
+    pictures = Path(QStandardPaths.writableLocation(QStandardPaths.PicturesLocation))
+    downloads = data / "oppdatering"
+    window = Window(pictures / "Negativscanneren", data / "bilder.json", simulate="--simulate" in sys.argv,
+                    update=updates.ready(downloads) if updates.launcher() else None)
+    window.resize(1100, 700)
+    window.showMaximized()
+    QTimer.singleShot(4000, lambda: works(app))
+    if updates.launcher():
+        updates.look_later(downloads)
+    result = app.exec()
+    if window.restart:
+        lock.unlock()
+        updates.restart()
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

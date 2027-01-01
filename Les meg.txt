@@ -1,0 +1,69 @@
+﻿NEGATIVSCANNEREN
+
+Skanner negativer og lysbilder med Plustek OpticFilm 8200i.
+Krever 64-bits Windows 10 eller 11.
+
+SLIK GJØR DU
+Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
+1. Slå på skanneren og åpne Negativscanneren.
+2. Velg «Negativer» eller «Lysbilder».
+3. Legg filmen i kassetten med den blanke siden opp og den matte siden ned.
+   Skyv kassetten inn til bilde 1, og trykk på den grønne knappen.
+4. Se på bildet, og velg «Behold» eller «Forkast».
+5. Velg hva slags bilde det er. «Samme som forrige» gjentar det forrige valget.
+6. Flytt kassetten ett hakk, slik tegningen viser, og trykk på den grønne knappen.
+7. Etter fire bilder spør programmet om raden er ferdig. Er raden kortere, trykk
+   «Det er ikke flere bilder på raden». Er den lengre, trykk «Ja, skann ett bilde til».
+8. Svar på hvor og omtrent når bildene er tatt, eller trykk «Vet ikke».
+9. Sett inn neste rad, eller trykk «Avslutt for i dag».
+
+Ligner et bilde på et som nettopp er skannet, spør programmet om kassetten er flyttet.
+
+Trykk «Finn bilder» for å søke etter merkingen, eller for å endre den. Der kan du
+også legge til firma, stikkord, og om det var tidlig eller sent i tiåret, og snu
+bilder med «Speilvend».
+Merkingen lagres inni hvert bilde og følger med når bildet kopieres.
+
+Hvert bilde lagres med en gang, i mappen Bilder > Negativscanneren > dagens dato.
+Farger, lys og svart-hvitt justeres automatisk. Er bildet speilvendt, trykk
+«Speilvend». Da snus også resten av raden.
+
+SE PÅ OG ENDRE BILDET
+- Rull med musen, eller med to fingre på styreflaten, for å zoome. Dra for å flytte.
+  Dobbeltklikk for å se hele bildet.
+- «Vis originalen» viser skanningen uten rens og beskjæring. Trykk
+  «Behold originalen» hvis du heller vil lagre den. Det må gjøres før neste skanning.
+- «Angre» tar bort den siste endringen.
+- «Forkast» legger bildet i papirkurven. «Angre» henter det tilbake til neste
+  skanning. Etter det ligger det fortsatt i papirkurven i Windows.
+
+NYE VERSJONER
+Programmet ser etter en ny versjon på internett når det åpnes, og laster den ned i
+bakgrunnen. Neste gang det åpnes, kan du velge «Oppdater nå» eller «Senere». Bildene
+og merkingen blir ikke endret. Ingenting om deg eller bildene blir sendt.
+Starter ikke den nye versjonen, brukes den forrige. Virker den dårlig, trykk på
+«Versjon» nederst til høyre på forsiden, og «Gå tilbake».
+
+DRIVEREN
+Programmet bruker driveren WinUSB. Ble den byttet under testen på denne PC-en,
+er alt klart. På en ny PC må den byttes en gang:
+1. Last ned Zadig fra https://zadig.akeo.ie og åpne det.
+2. Velg Options > List All Devices, og velg skanneren i listen.
+3. USB ID må være 07B3 og enten 130D eller 1825. Stopp hvis det står noe annet.
+4. Velg WinUSB, trykk Replace Driver, og slå skanneren av og på.
+SilverFast og QuickScan virker ikke så lenge WinUSB er valgt.
+
+FÅ TILBAKE SILVERFAST
+Åpne Enhetsbehandling > Universelle serielle bussenheter, høyreklikk skanneren,
+velg Avinstaller enhet, kryss av for å fjerne driveren, og koble skanneren til på nytt.
+
+VED PROBLEMER
+Loggen ligger her: %LOCALAPPDATA%\Negativscanneren\logg.txt
+Samme sted ligger siste-skann.zip, med rådata fra det siste bildet med støvfjerning.
+
+LISENS
+Gratis programvare under GPL-3.0-or-later. Kildekoden ligger i mappen «versions» og på
+https://github.com/dagernsoft/negativscanneren.
+Bruker pyopticfilm (https://github.com/jboneng/pyopticfilm), PySide6/Qt, OpenCV,
+NumPy, Pillow, cryptography og certifi. Lisensene ligger i python\Lib\site-packages.
+Ikonene er fra Lucide (https://lucide.dev). Lisensen ligger i mappen icons.
