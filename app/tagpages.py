@@ -6,12 +6,12 @@ from PySide6.QtCore import QSize, QStringListModel, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
-                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import logging
 
 import tags
-from tags import KINDS, tidy
+from tags import KINDS, tidy, tidy_text
 from widgets import button
 
 log = logging.getLogger("negativscanneren")
@@ -28,14 +28,25 @@ class Choice(QWidget):
         super().__init__()
         self.value = None
         self.buttons = {}
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(10)
+        self.columns = columns
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(10)
+        self.show_options(options)
+
+    def show_options(self, options):
+        for b in self.buttons.values():
+            self.grid.removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        self.buttons = {}
         for i, (value, text) in enumerate(options):
             b = QPushButton(text, checkable=True, objectName="choice")
             b.setMinimumHeight(50)
             b.clicked.connect(lambda _, v=value: self.press(v))
-            grid.addWidget(b, i // columns, i % columns)
+            b.setToolTip(text)
+            b.setChecked(value == self.value)
+            self.grid.addWidget(b, i // self.columns, i % self.columns)
             self.buttons[value] = b
 
     def press(self, value):
@@ -46,6 +57,13 @@ class Choice(QWidget):
         self.value = value
         for v, b in self.buttons.items():
             b.setChecked(v == value)
+
+
+def kind_options(library, also=""):
+    """The usual categories, and the latest ones he has made up."""
+    own = [k for k in library.used("kind") if k not in KINDS and k != also]
+    kinds = [*KINDS, *([also] if also and also not in KINDS else []), *own][:6]
+    return [(k, (k if len(k) <= 14 else k[:13] + "…").replace("&", "&&")) for k in kinds]
 
 
 class LastWordCompleter(QCompleter):
@@ -179,17 +197,26 @@ class TagPage(QWidget):
 
         self.kind = Choice([(k, k) for k in KINDS], 3)
         self.fields = {
+            "people": TagField(library, "people", "Hvem", "Navn, med komma mellom", many=True),
+            "trip": TagField(library, "trip", "Tur", "For eksempel Portugal 1987"),
             "place": TagField(library, "place", "Sted", "For eksempel Bergen"),
             "company": TagField(library, "company", "Firma", "Hvem jobbet du for?"),
             "keywords": TagField(library, "keywords", "Stikkord", "For eksempel båt, møte", many=True)}
-        what = QWidget()
-        layout = QVBoxLayout(what)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-        layout.addWidget(self.kind)
-        for field in self.fields.values():
-            layout.addWidget(field)
-        layout.addStretch(1)
+        self.text = QPlainTextEdit(placeholderText="Noen ord om bildet", tabChangesFocus=True)
+        self.text.setFixedHeight(110)
+
+        def page(*widgets):
+            box = QWidget()
+            layout = QVBoxLayout(box)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(10)
+            for w in widgets:
+                layout.addWidget(w)
+            layout.addStretch(1)
+            return box
+
+        what = page(self.kind, *(self.fields[f] for f in ("people", "place", "trip")))
+        more = page(QLabel("Tekst"), self.text, *(self.fields[f] for f in ("company", "keywords")))
 
         self.decade = Choice([*((d, f"{d}-årene") for d in DECADES), (0, "Vet ikke")], 2)
         self.part = Choice([("Tidlig", "Tidlig"), ("Midt i", "Midt i"), ("Sent", "Sent")], 3)
@@ -208,6 +235,7 @@ class TagPage(QWidget):
 
         self.steps = QStackedWidget()
         self.steps.addWidget(what)
+        self.steps.addWidget(more)
         self.steps.addWidget(when)
         self.error = QLabel(wordWrap=True, objectName="error")
         self.back = button("Hopp over", self.go_back, height=60)
@@ -255,7 +283,10 @@ class TagPage(QWidget):
         for name, field in self.fields.items():
             field.refresh()
             field.set(common(name, () if field.many else ""))
-        self.kind.set(common("kind", "") or None)
+        self.text.setPlainText(common("text", ""))
+        kind = common("kind", "")
+        self.kind.show_options(kind_options(self.library, kind))
+        self.kind.set(kind or None)
         self.decade.set(common("decade", 0) or None)
         self.part.set(common("part", "") or None)
         self.decade_changed()
@@ -272,13 +303,15 @@ class TagPage(QWidget):
     def values(self):
         return {"kind": self.kind.value or "", "decade": self.decade.value or 0,
                 "part": self.part.value or "",
+                "text": tidy_text(self.text.toPlainText()),
                 **{name: field.value() for name, field in self.fields.items()}}
 
     def save(self):
         """Save what has been changed. Untouched fields are left alone on every picture."""
         changes = {k: v for k, v in self.values().items() if v != self.loaded.get(k)}
-        if "decade" in changes:     # the two belong together
+        if "decade" in changes or "part" in changes:     # these belong together
             changes["part"] = self.part.value or ""
+            changes["year"] = 0
         if not changes or not self.current:
             return True
         failed = self.library.update(self.current, **changes)
@@ -306,17 +339,17 @@ class TagPage(QWidget):
     def show_step(self, step):
         self.steps.setCurrentIndex(step)
         self.back.setText("Tilbake" if step else "Hopp over")
-        self.next.setText("Ferdig" if step else "Neste")
+        self.next.setText("Ferdig" if step == self.steps.count() - 1 else "Neste")
 
     def go_back(self):
         if self.steps.currentIndex():
-            self.show_step(0)
+            self.show_step(self.steps.currentIndex() - 1)
         else:
             self.closed.emit()
 
     def go_next(self):
-        if self.steps.currentIndex() == 0:
-            self.show_step(1)
+        if self.steps.currentIndex() < self.steps.count() - 1:
+            self.show_step(self.steps.currentIndex() + 1)
         elif self.save():
             self.closed.emit()
 
@@ -329,7 +362,7 @@ class FindPage(QWidget):
     def __init__(self, library):
         super().__init__()
         self.library = library
-        self.text = QLineEdit(placeholderText="Søk etter sted, firma eller stikkord", clearButtonEnabled=True)
+        self.text = QLineEdit(placeholderText="Søk etter navn, sted, tur eller noe du har skrevet", clearButtonEnabled=True)
         self.text.setMinimumHeight(50)
         self.words = QStringListModel(self)
         completer = QCompleter(self.words, self, caseSensitivity=Qt.CaseInsensitive)
@@ -373,7 +406,8 @@ class FindPage(QWidget):
 
     def start(self, clear=True):
         self.library.refresh()
-        self.words.setStringList([w for f in ("place", "company", "keywords") for w in self.library.used(f)])
+        self.words.setStringList([w for f in ("people", "place", "trip", "company", "keywords") for w in self.library.used(f)])
+        self.kind.show_options(kind_options(self.library, self.kind.value or ""))
         if clear:
             for w in (self.text, self.period):
                 w.blockSignals(True)

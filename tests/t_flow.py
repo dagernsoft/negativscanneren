@@ -1,87 +1,113 @@
-# presses through the new steps with real pictures, and takes a screenshot of each
-import os,sys,time,tempfile,pathlib,glob; os.environ["QT_QPA_PLATFORM"]="offscreen"
-sys.path.insert(0,"/tmp/build/Negativscanneren/versions/2.2"); sys.dont_write_bytecode=True
-import numpy as np
+# Presses through all the steps with made-up pictures. APP is the folder with app.py, SHOTS a folder for screenshots, W and H the size
+import os,sys,time,tempfile,pathlib; os.environ["QT_QPA_PLATFORM"]="offscreen"; sys.dont_write_bytecode=True
+sys.path.insert(0,os.environ.get("APP") or str(pathlib.Path(__file__).resolve().parent.parent/"app"))
+import cv2, numpy as np
 from PIL import Image
 import app as A, imaging, tags as T, scanning
-from PySide6.QtWidgets import QApplication,QPushButton
+from PySide6.QtWidgets import QApplication,QPushButton,QLabel
 q=QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE+(" QWidget{font-family:Inter}"))
-base=pathlib.Path(tempfile.mkdtemp()); (base/"xdg").mkdir(); os.environ["XDG_DATA_HOME"]=str(base/"xdg"); root=base/"Bilder æøå"
-L=lambda n:np.asarray(Image.open(n).convert("RGB"))
-F={k:L(f"/tmp/s15/{v}.jpg")[::2,::2].copy() for k,v in dict(fj1="Negativ_018",fj1b="Negativ_021",fj2="Negativ_019",fj2b="Negativ_020",b1="Negativ_010",b2="Negativ_011",b3="Negativ_012",b4="Negativ_013",s1="Lysbilde_007",s2="Lysbilde_008",s3="Lysbilde_009",s4="Lysbilde_010").items()}
+base=pathlib.Path(tempfile.mkdtemp()); root=base/"Bilder æøå"; out=os.environ.get("SHOTS")
+def made(seed): return cv2.resize(np.random.default_rng(seed).integers(20,235,(6,9,3),np.uint8),(900,600),interpolation=cv2.INTER_CUBIC)
+again=lambda p:np.clip(p.astype(int)+np.random.default_rng(99).integers(-6,7,p.shape),0,255).astype(np.uint8)     # the same negative once more
 scanning.ScannerWorker.check=lambda s:s.found.emit(True)
-queue=[]
-W_,H_=int(os.environ.get("W",1180)),int(os.environ.get("H",700)); pre=os.environ.get("PRE","f")
-w=A.Window(root,base/"c.json"); w.resize(W_,H_); w.show()
-def fake(*a):
-    i=queue.pop(0)
-    if i=="stop": w.worker.failed.emit(scanning.FAILED); return
-    if i=="cancel": w.worker.cancelled.emit(); return
-    w.worker.finished.emit(imaging.Result(F[i],np.pad(F[i],((20,20),(30,30),(0,0)),constant_values=250),(20,30)),1800)
-w.ask_scan.disconnect(); w.ask_scan.connect(fake)
+w=A.Window(root,base/"c.json"); w.resize(int(os.environ.get("W",1240)),int(os.environ.get("H",700))); w.show(); k=w.ask_page
+w.ask_scan.disconnect(); asked=[]; w.ask_scan.connect(lambda *a:asked.append(a))
+def finish(p): w.worker.progress.emit(100); w.worker.finished.emit(imaging.Result(p,np.pad(p,((20,20),(30,30),(0,0)),constant_values=250),(20,30)),1800); q.processEvents()
 def until(f,t=10):
     e=time.time()+t
     while not f(): q.processEvents(); time.sleep(.005); assert time.time()<e,"timeout"
-seen=set()
-def shot(n,at=None):
-    if at is not None: w.cassette.at=at
+def shot(n):
     q.processEvents()
-    c=w.steps.currentWidget()
-    for b in c.findChildren(QPushButton):
+    for b in w.steps.currentWidget().findChildren(QPushButton):
         if b.isVisible() and b.text():
             need=max(b.fontMetrics().horizontalAdvance(x) for x in b.text().replace("&&","&").split("\n"))+(0 if b.icon().isNull() else 30)+(90 if getattr(b,"scan",False) else 0)
             assert need<=b.width()-6,("text cut",n,b.text(),need,b.width())
-    w.grab().save(f"/tmp/poc/{pre}_{n}.png"); w.cassette.at=None
-def ready(): w.changed_at=0
-def scan(*names):
-    queue.extend(names); ready(); (w.move_page if w.steps.currentWidget() is w.move_page else w.talk_page).go.click(); until(lambda:not w.scanning)
+    assert w.width()<=int(os.environ.get("W",1240)) and w.height()<=int(os.environ.get("H",700)),("too large",n,w.size())
+    if P() is k:       # nothing on top of anything else
+        seen=[x for x in (k.strip,k.title,k.same,k.typing,k.text,k.go,k.error,*k.buttons,k.back) if x.isVisible()]
+        for i,a in enumerate(seen):
+            for b in seen[i+1:]: assert not a.geometry().intersects(b.geometry()),("overlap",n,a,b)
+    if out: w.grab().save(f"{out}/f_{n}.png")
 P=lambda:w.steps.currentWidget()
-def press(b): assert b.isVisible() and b.isEnabled(),b.text(); ready(); b.click()
-keep=lambda k=None:(press(w.yes_button),press(w.same_kind if k is None else w.kind_choices[k]))
+def press(b): assert b.isVisible() and b.isEnabled(),b.text(); w.changed_at=0; b.click(); q.processEvents()
+def pick(text): press(next(b for b in k.buttons if b.toolTip()==text))
+def type_(text): k.edit.setText(text); press(k.add)
+def go(): press((w.move_page if P() is w.move_page else w.talk_page).go)
 files=lambda:sorted(x.name for x in root.glob("*/*.jpg"))
-G=lambda n:next(root.glob(f"*/{n}"))
-until(lambda:w.kind_buttons[0].isEnabled()); w.grab().save(f"/tmp/poc/{pre}_start.png"); w.kind_buttons[0].click()
-assert P() is w.move_page; shot("insert",1.4); assert w.move_page.right.isHidden()
-# too quick a second click does nothing
-w.move_page.go.click(); assert not w.scanning; print("double-click ignored")
-scan("fj1"); assert w.sides.currentWidget() is w.keep_side and files()==["Negativ 001.jpg"]; shot("keep")
-press(w.edit_buttons[0]); press(w.undo_button); press(w.edit_buttons[3]); assert "resten av raden" in w.note.text() or print(w.note.text())
-press(w.undo_button); shot("keep2"); press(w.yes_button); assert w.same_kind.isHidden(); shot("kind1"); press(w.kind_choices["Familie"])
-assert P() is w.move_page and T.read(G("Negativ 001.jpg")).kind=="Familie" and w.slot==2; shot("move",1.5); shot("move_b",3)
-# back to the picture, change the category
-press(w.move_page.left); assert w.slot==1 and w.saved==[] and P() is w.picture_page; keep("Jobbreise"); assert T.read(G("Negativ 001.jpg")).kind=="Jobbreise" and len(w.saved)==1
-# forgot to move the cassette
-scan("fj1b"); assert w.sides.currentWidget() is w.twice_side; shot("twice"); press(w.twice_go); assert files()==["Negativ 001.jpg"] and w.slot==2 and P() is w.move_page and w.move_page.left.isHidden()
-# a similar photo is not a repeat; discard, undo, discard, rescan (the same picture, on purpose)
-scan("fj2"); assert w.sides.currentWidget() is w.keep_side; press(w.discard_button); assert P() is w.talk_page and len(files())==1; shot("gone")
-press(w.talk_page.left); assert len(files())==2 and not w.discarded; press(w.discard_button); scan("fj2b"); assert w.sides.currentWidget() is w.keep_side
-press(w.edit_buttons[2]); press(w.yes_button); shot("kind2"); assert w.same_kind.text().endswith("Jobbreise"); press(w.same_kind); w.save_pending(); im=Image.open(G("Negativ 002.jpg")); assert im.height>im.width and T.read(G("Negativ 002.jpg")).kind=="Jobbreise"
-# stopped and cancelled
-scan("stop"); assert P() is w.talk_page and w.slot==3; shot("stop"); scan("cancel"); assert w.talk_page.title.text()=="Skanningen er avbrutt"
-scan("b1"); press(w.discard_button); press(w.talk_page.other); assert w.slot==4 and w.row[3] is None; shot("move4",1.5)
-press(w.move_page.left); assert P() is w.talk_page and w.slot==3; press(w.talk_page.other)
-scan("b2"); keep(); assert P() is w.talk_page and len(w.saved)==3; shot("full"); press(w.talk_page.other); assert w.slot==5; shot("move5",1.5)
-press(w.move_page.left); assert w.slot==4; keep(); assert w.slot==5
-# not more after all
-press(w.move_page.right); assert P() is w.place_page; shot("place1"); press([b for b in w.place_page.findChildren(QPushButton) if b.text().strip()=="Tilbake"][0]); assert P() is w.move_page; press(w.move_page.right)
-w.place_edit.setText(" tromsø "); ready(); w.place_edit.returnPressed.emit(); assert P() is w.year_page; shot("year"); press(w.years[1970])
-t=[T.read(x) for x in w.saved]; assert all((x.kind,x.place,x.decade)==("Jobbreise","tromsø",1970) for x in t) and len(t)==3; shot("new_a",1.2); shot("new_b",2.7); shot("new_c",5.7)
-# next row: forgot to change it
-scan("b2"); assert w.sides.currentWidget() is w.twice_side; shot("twice_row"); press(w.twice_new); keep(); assert w.row_bar.length==4
-scan("b3"); assert w.sides.currentWidget() is w.keep_side; keep(); scan("b4"); assert w.sides.currentWidget() is w.keep_side; keep()
-press(w.move_page.right); assert w.same_row.isVisible(); shot("place2"); press(w.same_row); assert all(T.read(x).place=="tromsø" for x in w.saved)
-assert w.move_page.left.text().strip()=="Bytt til lysbilder"; press(w.move_page.left); assert not w.negative and w.slot==1 and w.saved==[] and P() is w.move_page; shot("switched",1.4)
-scan("s1"); assert w.path.name.startswith("Lysbilde"); press(w.yes_button); press(w.same_kind); press(w.move_page.right); press(w.same_row); assert T.read(G("Lysbilde 001.jpg")).place=="tromsø"; shot("s_new2",2.7); assert w.move_page.left.text().strip()=="Bytt til negativer"; press(w.move_page.left); assert w.negative; shot("switched2",1.4); press(w.move_page.left); until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); scan("b1"); keep(); press(w.move_page.right); press(w.same_row)
-press(w.move_page.right); shot("end"); press(w.talk_page.go); assert w.pages.currentIndex()==0
-# slides: no question about a longer row
-until(lambda:w.kind_buttons[1].isEnabled()); w.kind_buttons[1].click(); shot("s_insert",1.4)
-for n in ("s1","s2","s3","s4"):
-    scan(n); assert w.sides.currentWidget() is w.keep_side,n; keep()
-    if n=="s2": shot("s_move",1.5)
-assert P() is w.place_page; press([b for b in w.place_page.findChildren(QPushButton) if b.text().strip()=="Vet ikke"][0]); press(w.years[0]); assert w.last_tags==("tromsø",1970); shot("s_new",2.7)
-press(w.move_page.right); press(w.talk_page.go)
-# an error while tagging: asked again, then moves on
-until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); scan("fj1"); real=T.os.replace
+G=lambda n:T.read(next(root.glob(f"*/{n}")))
+title=lambda:w.talk_page.title.text()
+until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); assert P() is w.move_page
+w.move_page.go.click(); assert not asked; print("double-click ignored")
+# picture 1: nothing to ask about yet
+go(); assert P() is w.scanning_page and w.scanning; finish(made(1)); assert P() is w.picture_page and files()==["Negativ 001.jpg"]; shot("keep")
+press(w.edit_buttons[0]); press(w.yes_button); assert P() is w.move_page and w.slot==2; shot("move")
+press(w.move_page.left); assert P() is w.picture_page and w.slot==1 and not w.saved and not w.pending; press(w.yes_button)
+# the questions while picture 2 is scanned
+go(); assert P() is k and w.scanning and not k.back.isVisible(); w.worker.progress.emit(40); q.processEvents(); assert k.scan_bar.value()==40; shot("who")
+press_early=k.unknown; w.changed_at=time.monotonic(); press_early.click(); assert k.key=="people"
+assert not k.go.isEnabled(); type_("Kari"); k.edit.setText("Per & Pål, Ola"); press(k.go); assert k.key=="place" and k.answers["people"]==("Kari","Per & Pål","Ola"),k.answers
+press(k.back); assert [b.isChecked() for b in k.buttons]==[True]*3; shot("who2"); pick("Ola"); assert k.answers["people"]==("Kari","Per & Pål"); press(k.go)
+shot("where"); type_(" Tromsø "); shot("when"); type_("197"); assert k.key=="when" and k.error.isVisible(); shot("when_wrong"); type_("87"); assert k.answers["year"]==1987 and k.answers["decade"]==1980
+shot("kind"); pick("Privat reise"); assert k.key=="trip"; shot("trip"); press(k.back); pick("Familie"); assert k.key=="text" and k.answers["trip"]==""; press(k.back); pick("Privat reise"); type_("Nordkapp 1987"); assert k.key=="text"
+# the scan is finished first: saved at once, and it waits
+finish(made(2)); assert P() is k and not w.scanning and files()==["Negativ 001.jpg","Negativ 002.jpg"] and k.scan_bar.isHidden(); shot("text")
+k.text.setPlainText("Vi kjørte oss fast; det regnet,\n og «bilen» stoppet & <røk>.\x07"); press(k.go)
+t=G("Negativ 001.jpg"); assert (t.people,t.place,t.year,t.decade,t.kind,t.trip,t.text)==(("Kari","Per & Pål"),"Tromsø",1987,1980,"Privat reise","Nordkapp 1987","Vi kjørte oss fast; det regnet, og «bilen» stoppet & <røk>."),t
+assert P() is w.picture_page and w.path.name=="Negativ 002.jpg" and w.sides.currentWidget() is w.keep_side and not w.pending; print("1 tagged while 2 was scanned")
+# the same again for picture 2, and the questions are finished first
+press(w.edit_buttons[2]); press(w.yes_button); go(); assert "Kari og Per" in k.same.text(); shot("same")
+for key in ("people","place","when","kind","trip"): assert k.key==key and k.same.isVisible(),key; shot("same_"+key); press(k.same)
+assert k.same.isHidden(); press(k.unknown); assert P() is w.scanning_page and w.scanning; shot("scanning"); t=G("Negativ 002.jpg"); assert (t.people,t.place,t.year,t.kind,t.trip,t.text)==(("Kari","Per & Pål"),"Tromsø",1987,"Privat reise","Nordkapp 1987","")
+im=Image.open(next(root.glob("*/Negativ 002.jpg"))); assert im.height>im.width
+# the cassette was not moved
+finish(again(made(2))); assert w.sides.currentWidget() is w.twice_side; shot("twice"); press(w.twice_go); assert P() is w.move_page and w.slot==3 and len(files())==2
+# discard, undo, and scan again: no questions in between
+go(); assert P() is w.scanning_page; finish(made(3)); press(w.discard_button); assert title()=="Bilde 3 er forkastet"; press(w.talk_page.left); assert len(files())==3; press(w.discard_button); go(); assert P() is w.scanning_page; finish(made(3)); press(w.yes_button)
+# the scan stops, or is cancelled, during the questions
+for how in ("stop","cancel"):
+    go(); assert P() is k
+    if how=="stop": w.worker.failed.emit(scanning.FAILED)
+    else: press(k.scan_stop); assert w.worker.cancel.is_set() and not k.scan_stop.isEnabled(); w.worker.progress.emit(50); q.processEvents(); assert k.scan_text.text()=="Avbryter …"; w.worker.cancelled.emit()
+    q.processEvents(); assert P() is k and "ikke skannet" in k.scan_text.text(); shot("q_"+how)
+    press(k.nobody); press(k.unknown); press(k.unknown); type_("Utsikt"); assert k.key=="text"; press(k.unknown)
+    assert P() is w.talk_page and title()==("Skanningen stoppet" if how=="stop" else "Skanningen er avbrutt") and w.slot==(4 if how=="stop" else 5),title()
+    go(); assert P() is w.scanning_page; finish(made(4)); 
+    if how=="stop": press(w.yes_button); assert w.slot==4 and title().startswith("Alle bildene"); press(w.talk_page.other)
+t=G("Negativ 003.jpg"); assert t==T.Tags(kind="Utsikt"),t
+# the last picture on the row is asked about at once, also after going back. The answers so far are kept
+assert w.sides.currentWidget() is w.twice_side; press(w.twice_new); press(w.yes_button); press(w.move_page.right) if P() is w.move_page else None
+if title().startswith("Alle"): press(w.talk_page.go)
+assert P() is k and not w.scanning and k.strip.isHidden(); shot("last"); pick("Kari"); press(k.go); press(k.back); press(k.back); assert P() is not k; (press(w.talk_page.go) if P() is w.talk_page else press(w.move_page.right)); assert P() is k and k.answers["people"]==("Kari",)
+press(k.go); pick("Tromsø"); pick("1970-årene"); assert "Utsikt" in [b.toolTip() for b in k.buttons] or "Utsikt" in k.same.text(); pick("Familie"); press(k.go) if k.key!="text" else (k.text.setPlainText("Hei"),press(k.go))
+assert P() is w.move_page and "lagret" in w.move_page.title.text(); last=files()[-1]; t=G(last); assert (t.people,t.place,t.decade,t.year,t.kind,t.text)==(("Kari",),"Tromsø",1970,0,"Familie","Hei"),t; shot("new")
+# next row, many names, a long name, and a file that is in use
+go(); finish(made(11)); press(w.yes_button); go()
+for n in ("Anne","Bjørn","Christoffer Alexander Johannessen","Dag","Eva","Finn","Guri","Hans","Ida"): type_(n)
+shot("many"); assert len(k.buttons)==9; press(k.go); press(k.unknown); press(k.unknown); pick("Jobbreise"); press(k.unknown); real=T.os.replace
 def deny(*a): raise PermissionError("in use")
-press(w.yes_button); T.os.replace=deny; press(w.same_kind); assert w.kind_error.isVisible(); shot("kind_err"); press(w.same_kind); assert P() is w.move_page; T.os.replace=real
-print(len(files()),"files; min size",w.minimumSizeHint().toTuple(),"focus",type(w.focusWidget()).__name__); w.close(); print("ALL OK")
+T.os.replace=deny; k.text.setPlainText("x"); press(k.go); assert P() is k and k.error.isVisible(); shot("in_use"); T.os.replace=real; press(k.go); assert P() is w.scanning_page; t=G(w.saved[-1].name); assert len(t.people)==9 and t.text=="x" and t.trip==""
+# a new scan that cannot be saved waits for the questions too
+finish(made(12)); press(w.yes_button); go(); new=imaging.new_file
+def full(*a): raise OSError(28,"full")
+imaging.new_file=full; finish(made(13)); assert P() is k; [press(k.unknown) for _ in range(5)]; assert P() is w.talk_page and "ikke lagret" in title(); imaging.new_file=new; go(); assert P() is w.picture_page; press(w.yes_button)
+# skipping, and slides
+go(); finish(made(14)); [press(k.unknown) for _ in range(5)]; press(w.discard_button)
+press(w.talk_page.other); assert title().startswith("Alle"); press(w.talk_page.go); assert P() is w.move_page; press(w.move_page.left); assert not w.negative
+for i in range(21,25):
+    go(); [press(k.unknown) for _ in range(5)] if i>21 else None; finish(made(i)); press(w.yes_button)
+assert P() is k and not w.scanning; press(k.back); assert P() is w.picture_page and w.slot==4; press(w.yes_button); assert P() is k; [press(k.unknown) for _ in range(5)]; assert P() is w.move_page
+press(w.move_page.right); shot("end"); press(w.talk_page.go); assert w.pages.currentIndex()==0
+# changing and finding afterwards
+w.show_find(); f=w.find_page; names=[b.text() for b in f.kind.buttons.values()]; assert "Utsikt" in names,names
+f.text.setText("nordkapp kari"); f.search(); assert f.pictures.count()==2; f.text.setText("kjørte fast"); f.search(); assert f.pictures.count()==1
+if out: q.processEvents(); w.grab().save(f"{out}/f_find.png")
+p=f.pictures; p.selectAll(); w.change_tags(p.chosen()); g=w.tag_page; assert g.fields["people"].value()==("Kari","Per & Pål") and "«bilen»" in g.text.toPlainText()
+for i in range(3):
+    q.processEvents(); assert w.height()<=int(os.environ.get("H",700)),w.size(); w.grab().save(f"{out}/f_tags{i}.png") if out else None
+    if i==1: g.text.setPlainText("Ny tekst")
+    if i<2: g.go_next()
+g.go_next(); t=G("Negativ 001.jpg"); assert t.text=="Ny tekst" and t.year==1987 and t.trip=="Nordkapp 1987",t
+w.change_tags([next(root.glob("*/Negativ 001.jpg"))]); g.decade.press(1990); g.save(); assert (G("Negativ 001.jpg").decade,G("Negativ 001.jpg").year)==(1990,0); g.closed.emit()
+# closing in the middle keeps what was answered
+w.show_start(); until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); go(); finish(made(31)); press(w.yes_button); go(); pick("Kari"); press(k.go); name=w.saved[-1].name; w.close(); assert G(name).people==("Kari",)
+print("min size",w.minimumSizeHint().toTuple(),len(files()),"files"); print("ALL OK")

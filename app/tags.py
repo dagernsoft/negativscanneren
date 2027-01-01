@@ -27,6 +27,8 @@ for prefix, uri in (("x", "adobe:ns:meta/"), ("rdf", RDF), ("dc", DC), ("nsk", O
 XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\0"
 EXIF_HEAD = b"Exif\0\0"
 XP_KEYWORDS = 0x9C9E    # the "Tags" field in Windows
+XP_TITLE = 0x9C9B       # the "Title" field in Windows
+TEXT_LENGTH = 400
 
 
 @dataclass(frozen=True)
@@ -37,8 +39,14 @@ class Tags:
     keywords: tuple = ()
     decade: int = 0         # such as 1970, or 0 when unknown
     part: str = ""          # "", "Tidlig", "Midt i" or "Sent"
+    people: tuple = ()
+    trip: str = ""          # the name of a trip
+    year: int = 0           # the exact year, when it is known. decade is set too
+    text: str = ""          # a few words about the picture
 
     def period(self):
+        if self.year:
+            return str(self.year)
         if not self.decade:
             return ""
         if not self.part:
@@ -48,7 +56,7 @@ class Tags:
 
     def words(self):
         """All the tags as plain words, the way other programs show them."""
-        found = [self.kind, self.place, self.company, *self.keywords, self.period()]
+        found = [self.kind, *self.people, self.place, self.trip, self.company, *self.keywords, self.period()]
         return list(dict.fromkeys(w for w in found if w))
 
 
@@ -58,6 +66,11 @@ def tidy(text):
         text = text.replace(sign, " ")
     text = "".join(c for c in text if c.isprintable())
     return " ".join(text.split())[:60]
+
+
+def tidy_text(text):
+    """A few sentences on one line, with the signs that they need."""
+    return "".join(c for c in " ".join(text.split()) if c.isprintable())[:TEXT_LENGTH]
 
 
 # ---- the JPEG header ----
@@ -104,16 +117,19 @@ def read(path):
     _, rdf = _description(xmp[len(XMP_HEAD):])
     own = {}
     for d in rdf.findall(f"{{{RDF}}}Description"):
-        for name in ("kind", "place", "company", "keywords", "decade", "part"):
+        for name in ("kind", "place", "company", "keywords", "decade", "part", "people", "trip", "year", "text"):
             key = f"{{{OWN}}}{name}"
             value = d.get(key) or d.findtext(key)
             if value:
                 own[name] = value
     decade = own.get("decade", "")
     part = own.get("part", "")
+    year = own.get("year", "")
     return Tags(own.get("kind", ""), own.get("place", ""), own.get("company", ""),
                 tuple(k for k in own.get("keywords", "").split(";") if k),
-                int(decade) if decade.isdigit() else 0, part if part in PARTS else "")
+                int(decade) if decade.isdigit() else 0, part if part in PARTS else "",
+                tuple(k for k in own.get("people", "").split(";") if k), own.get("trip", ""),
+                int(year) if year.isdigit() else 0, own.get("text", ""))
 
 
 def write(path, tags):
@@ -121,7 +137,8 @@ def write(path, tags):
     path = Path(path)
     data = path.read_bytes()
     segments, rest = _segments(data)
-    old_words = set(read(path).words())
+    old = read(path)
+    old_words = set(old.words())
 
     xmp = next((c[len(XMP_HEAD):] for m, c in segments if m == 0xE1 and c.startswith(XMP_HEAD)), None)
     root, rdf = _description(xmp)
@@ -142,7 +159,8 @@ def write(path, tags):
         for word in words:
             ET.SubElement(bag, f"{{{RDF}}}li").text = word
     own = {"kind": tags.kind, "place": tags.place, "company": tags.company,
-           "keywords": ";".join(tags.keywords), "decade": str(tags.decade or ""), "part": tags.part}
+           "keywords": ";".join(tags.keywords), "decade": str(tags.decade or ""), "part": tags.part,
+           "people": ";".join(tags.people), "trip": tags.trip, "year": str(tags.year or ""), "text": tags.text}
     for name, value in own.items():
         if value:
             ET.SubElement(d, f"{{{OWN}}}{name}").text = value
@@ -152,6 +170,10 @@ def write(path, tags):
     with Image.open(path) as image:
         exif = image.getexif()
         exif[XP_KEYWORDS] = (";".join(words) + "\0").encode("utf-16-le")
+        if tags.text:
+            exif[XP_TITLE] = (tags.text + "\0").encode("utf-16-le")
+        elif old.text and XP_TITLE in exif:
+            del exif[XP_TITLE]
         new_exif = exif.tobytes()
     if not new_exif.startswith(EXIF_HEAD):
         new_exif = EXIF_HEAD + new_exif
@@ -201,7 +223,8 @@ class Library:
         self.known = {}         # path -> (time changed, size, Tags)
         try:
             for name, (time, size, values) in json.loads(self.cache.read_text("utf-8")).items():
-                values["keywords"] = tuple(values["keywords"])
+                for field in ("keywords", "people"):
+                    values[field] = tuple(values[field])
                 self.known[name] = (time, size, Tags(**values))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             self.known = {}
@@ -231,7 +254,7 @@ class Library:
         return entry[2] if entry else read(path)
 
     def used(self, field):
-        """Values used before for place, company or keywords, the latest first."""
+        """Values used before for a field such as place or people, the latest first."""
         found = {}
         for _, _, tags in sorted(self.known.values(), key=lambda e: e[0], reverse=True):
             value = getattr(tags, field)
@@ -251,7 +274,7 @@ class Library:
         found = []
         for name, (_, _, tags) in self.known.items():
             path = Path(name)
-            where = " ".join([*tags.words(), path.stem, path.parent.name]).casefold()
+            where = " ".join([*tags.words(), tags.text, path.stem, path.parent.name]).casefold()
             if (all(w in where for w in wanted) and (not kind or tags.kind == kind)
                     and (decade is None or tags.decade == decade)):
                 found.append(path)
