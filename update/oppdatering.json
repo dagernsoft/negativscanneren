@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.2.2\", \"size\": 85861, \"sha256\": \"ac359f7a00d6803d8600af509b85b12bce1f4f2c0bb4a9e9071f49d793e9d72e\", \"news\": \"Nytt: Programmet sier tydelig fra hvis Windows ikke lar det lagre bilder.\"}",
- "signature": "Ugki8RTzh/9fpeN58dEb+rI7suUHIR57ZOKLghac4e+OSZDVpldndnT+xdzCuKDTT75YUMHBwNjhGbZc8TtmBA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.3\", \"size\": 85924, \"sha256\": \"8fd714b45602d88ed735e3f6098f9a58fae899ae4467e2d62a31faa5662beaf5\", \"news\": \"Nytt: Du kan bytte mellom negativer og lysbilder etter hver rad.\"}",
+ "signature": "eCypDkoHyHj67Qox4oOyQxCRmrp5H6cFyHaewc/HMdzDkwE4ExSslxaABgupwQC5pjazAPeuNaDXn7N6BQrQCg=="
 }

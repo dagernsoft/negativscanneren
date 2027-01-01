@@ -15,7 +15,8 @@ Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
 7. Etter fire bilder spør programmet om raden er ferdig. Er raden kortere, trykk
    «Det er ikke flere bilder på raden». Er den lengre, trykk «Ja, skann ett bilde til».
 8. Svar på hvor og omtrent når bildene er tatt, eller trykk «Vet ikke».
-9. Sett inn neste rad, eller trykk «Avslutt for i dag».
+9. Sett inn neste rad, eller trykk «Avslutt for i dag». Her kan du også bytte
+   mellom negativer og lysbilder.
 
 Ligner et bilde på et som nettopp er skannet, spør programmet om kassetten er flyttet.
 

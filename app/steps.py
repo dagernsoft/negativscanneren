@@ -319,8 +319,8 @@ class StepPage(QWidget):
     def press(self, name):
         self.act(self.does[name])
 
-    def fill(self, title, text="", go=None, scan=True, other=None, left=None, right=None, undo=False):
-        """go, other, left and right are (text, what it does), or None to hide the button."""
+    def fill(self, title, text="", go=None, scan=True, other=None, left=None, right=None, icon="back"):
+        """go, other, left and right are (text, what it does), or None to hide the button. icon is for left."""
         self.title.setText(title)
         self.text.setText(text)
         self.text.setVisible(bool(text))
@@ -332,8 +332,4 @@ class StepPage(QWidget):
                 self.does[name] = what[1]
                 b.setText(("  " if name == "left" else "") + what[0])
         self.go.show_scan(scan)
-        self.left.setIcon(self.icon("undo" if undo else "back"))
-
-    @staticmethod
-    def icon(name):
-        return QIcon(f"icons:{name}.png")
+        self.left.setIcon(QIcon(f"icons:{icon}.png"))

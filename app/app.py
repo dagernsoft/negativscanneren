@@ -427,20 +427,20 @@ class Window(QWidget):
         self.row_bar.show_row(self.row, 0 if asking else self.slot, self.length)
         self.setFocus()         # so that Enter and space do not press a button by accident
 
-    def begin(self, negative):
+    def begin(self, negative, switched=False):
         self.search.stop()
         try:
             imaging.try_folder(self.root)       # before the time is spent on a scan
         except OSError as e:
             log.exception("Cannot save in the folder")
             self.talk_page.fill("Bildene kan ikke lagres", why_not_saved(e), scan=False,
-                                go=("Prøv igjen", lambda: self.begin(negative)), left=("Tilbake", self.show_start))
+                                go=("Prøv igjen", lambda: self.begin(negative, switched)), left=("Tilbake", self.show_start))
             self.show_step(self.talk_page, boxes=False)
             return
         self.negative = negative
         self.looks = {}
         self.new_row()
-        self.show_move()
+        self.show_move(switched)
 
     def new_row(self):
         self.old_looks = list(self.looks.values())
@@ -450,16 +450,17 @@ class Window(QWidget):
         self.result = self.path = None
         self.reset_changes()
 
-    def show_move(self):
+    def show_move(self, switched=False):
         """Ask for the cassette to be moved to the next picture, or put in."""
         n = self.slot
         first = n == 1
         self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
         what = "filmen" if self.negative else "lysbildene"
+        change = f"Bytt til kassetten for {'negativer' if self.negative else 'lysbilder'}. " if switched else ""
         can_go_back = self.result is not None and self.result_slot == n - 1
         self.move_page.fill(
             "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
-            f"Den blanke siden av {what} skal ligge opp." if first else "",
+            f"{change}Den blanke siden av {what} skal ligge opp." if first else "",
             go=(f"Kassetten er {'inne' if first else 'flyttet'}. Skann bilde {n}", self.scan),
             left=("Tilbake", self.show_start) if first
             else (f"Tilbake til bilde {n - 1}", self.back_to_picture) if can_go_back else None,
@@ -624,7 +625,7 @@ class Window(QWidget):
         more = f"Gå videre til bilde {n + 1}" if n < self.length else "Gå videre"
         self.talk_page.fill(f"Bilde {n} er forkastet", "Hva vil du gjøre nå?",
                             go=(f"Skann bilde {n} på nytt", self.scan), other=(more, self.skip),
-                            left=("Angre, hent bildet tilbake", self.take_back), undo=True)
+                            left=("Angre, hent bildet tilbake", self.take_back), icon="undo")
         self.show_step(self.talk_page)
 
     def take_back(self):
@@ -852,7 +853,9 @@ class Window(QWidget):
         self.move_page.fill(
             what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
             go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
-            right=("Avslutt for i dag", self.show_end))
+            left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
+                  lambda: self.begin(not self.negative, switched=True)),
+            right=("Avslutt for i dag", self.show_end), icon="slide" if self.negative else "film")
         self.show_step(self.move_page, boxes=False)
 
     def scan_new(self):
