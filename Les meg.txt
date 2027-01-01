@@ -10,11 +10,15 @@ Programmet viser ett steg om gangen. Den grønne knappen er alltid veien videre.
 3. Legg filmen i kassetten med den blanke siden opp og den matte siden ned.
    Skyv kassetten inn til bilde 1, og trykk på den grønne knappen.
 4. Se på bildet, og velg «Behold» eller «Forkast».
-5. Velg hva slags bilde det er. «Samme som forrige» gjentar det forrige valget.
-6. Flytt kassetten ett hakk, slik tegningen viser, og trykk på den grønne knappen.
+5. Flytt kassetten ett hakk, slik tegningen viser, og trykk på den grønne knappen.
+6. Mens neste bilde skannes, svarer du på noen spørsmål om bildet du nettopp beholdt:
+   hvem, hvor, når og hva slags bilde det er. Er det fra en reise, kan du gi turen et navn.
+   Til slutt kan du skrive noen ord om bildet. «Samme som forrige» gjentar det forrige
+   svaret, og «Vet ikke» er også et svar. Ta den tiden du trenger: er skanningen ferdig
+   først, venter det nye bildet på deg.
 7. Etter fire bilder spør programmet om raden er ferdig. Er raden kortere, trykk
    «Det er ikke flere bilder på raden». Er den lengre, trykk «Ja, skann ett bilde til».
-8. Svar på hvor og omtrent når bildene er tatt, eller trykk «Vet ikke».
+8. Spørsmålene om det siste bildet på raden kommer med en gang raden er ferdig.
 9. Sett inn neste rad, eller trykk «Avslutt for i dag». Her kan du også bytte
    mellom negativer og lysbilder.
 

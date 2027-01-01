@@ -37,6 +37,11 @@ QPushButton#next { font-size: 25px; }
 QPushButton#wide { font-size: 22px; border-radius: 12px; }
 QLabel#step { font-size: 36px; font-weight: 600; }
 QLabel#ask { font-size: 29px; font-weight: 600; }
+QPushButton#same { background: #ffffff; border: 3px solid #1f7a3f; border-radius: 12px; font-size: 22px; font-weight: 600; }
+QPushButton#same:hover { background: #eef6f0; }
+QWidget#strip, QLabel#strip { background: #fff3ec; border-radius: 10px; font-size: 18px; }
+QPlainTextEdit { background: #ffffff; border: 1px solid #8a8a8a; border-radius: 8px; padding: 4px; }
+QPlainTextEdit:focus { border: 2px solid #1a1a1a; }
 QPushButton#choice, QPushButton#recent { padding: 6px 8px; }
 QPushButton#choice:checked { background: #1a1a1a; border-color: #1a1a1a; color: #ffffff; }
 QPushButton#recent { background: #ededed; border-color: #cfcfcf; font-size: 18px; }

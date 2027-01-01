@@ -47,7 +47,7 @@ w.show_keep(); copy=R.shutil.copyfile
 def deny(*a): raise PermissionError("no")
 R.shutil.copyfile=deny; time.sleep(1.1); report("Uskarpt"); assert title()=="Rapporten er lagret på denne PC-en" and len(left())==1; R.shutil.copyfile=copy; t.go.click()
 # no room: said so, and the picture is still there to keep
-png=R.png; R.png=deny; time.sleep(1.1); report("Noe annet"); assert title()=="Rapporten ble ikke laget"; R.png=png; t.go.click(); w.yes_button.click(); assert w.sides.currentWidget() is w.kind_side
+png=R.png; R.png=deny; time.sleep(1.1); report("Noe annet"); assert title()=="Rapporten ble ikke laget"; R.png=png; t.go.click(); w.yes_button.click(); assert P() is w.move_page and w.pending
 # closing in the middle of a report finishes it
-w.show_keep(); n=len([x for x in there() if x.suffix==".zip"]); time.sleep(1.1); find(w.keep_side,"Meld fra om bildet").click(); find(w.report_page,"Hopp over").click(); w.close(); assert len([x for x in there() if x.suffix==".zip"])==n+2 and not [x for x in left() if x.suffix==".zip"]
+w.back_to_picture(); n=len([x for x in there() if x.suffix==".zip"]); time.sleep(1.1); find(w.keep_side,"Meld fra om bildet").click(); find(w.report_page,"Hopp over").click(); w.close(); assert len([x for x in there() if x.suffix==".zip"])==n+2 and not [x for x in left() if x.suffix==".zip"]
 print("ALL OK")
