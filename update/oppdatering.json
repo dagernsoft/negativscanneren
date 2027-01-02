@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.10\", \"size\": 133011, \"sha256\": \"4d1ec5fc917d6bbebc4585a68ffb9b1e3e53a1bb5b9d152f01be391c5657f250\", \"news\": \"Nytt: Du kan skanne opptil seks lysbilder i samme kassett.\"}",
- "signature": "zhS8cbYgUu38MYfe4ngfs+h2/MXFuGnS49spDmoHzedXsD6dGOz3YqAcfkdjAw1DITg7IV7FiJywr9hQPkpkDA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.12\", \"size\": 133458, \"sha256\": \"74c1c047b743c10bbdd6063b6761ee7cfd3ecba569fdddd6207164263526bd59\", \"news\": \"Nytt: Bildet vises dobbelt så fort, og du får ingen spørsmål mens du skanner.\"}",
+ "signature": "40eFR4anGzYpntPWPr+S+fBXd1/OXy6ac+lWYxb68Ehd9PWAHwmx1hSRymlbEZQR2z6dU97ZvdxJBMUNfbOTBA=="
 }
