@@ -18,7 +18,6 @@ import imaging
 import reports
 import tags
 import updates
-from asking import AskPage
 from books import Bin, Books
 from finding import FindPage
 from scanning import NOT_FOUND, ScannerWorker
@@ -79,15 +78,15 @@ class Window(QWidget):
         self.restart = False     # start again after closing, with another version
         self.root = Path(root)
         self.negative = True
+        self.long_slides = False
         self.scanning = False
         self.saved = []          # pictures kept from this row
         self.row = {}            # number in the cassette -> small picture, or None if it was skipped
         self.slot, self.length = 1, 4
         self.looks = {}          # number -> tiny copy, to notice a picture that is scanned twice
         self.old_looks = []      # the same from the row before
-        self.pending = None      # file and small picture that was kept, but has no answers yet
-        self.asking = False      # the questions are showing
-        self.waiting = None      # what to do about the scan after the questions
+        self.cleaning = False    # the picture is showing, and the scanner looks for dust on it
+        self.then = None         # what to do when the scanner is finished with the picture
         self.step_name = ""      # which help belongs to the step that is showing
         self.changed_at = 0.0    # when the last step came up
         self.result = None       # last scan: finished picture and original, before any changes
@@ -128,6 +127,7 @@ class Window(QWidget):
         self.worker.found.connect(self.on_found)
         self.worker.progress.connect(self.on_progress)
         self.worker.finished.connect(self.on_finished)
+        self.worker.cleaned.connect(self.on_cleaned)
         self.worker.failed.connect(self.on_stopped)
         self.worker.cancelled.connect(self.on_cancelled)
         self.thread.start()
@@ -211,7 +211,7 @@ class Window(QWidget):
         self.talk_page = StepPage(self.act)
         self.steps = QStackedWidget()
         for step in (self.move_page, self._scanning_page(), self._picture_page(), self.talk_page,
-                     self._ask_page(), self._report_page()):
+                     self._report_page()):
             self.steps.addWidget(step)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -219,14 +219,6 @@ class Window(QWidget):
         layout.addWidget(self.top)
         layout.addWidget(self.steps, 1)
         return page
-
-    def _ask_page(self):
-        self.ask_page = AskPage(self.act, self.library)
-        self.ask_page.done.connect(self.answered)
-        self.ask_page.back_out.connect(self.before_questions)
-        self.ask_page.stop_scan.connect(self.stop_scan)
-        self.ask_page.changed.connect(self.step_changed)
-        return self.ask_page
 
     def _scanning_page(self):
         self.scanning_page = QWidget()
@@ -266,8 +258,24 @@ class Window(QWidget):
         under.addStretch()
         under.addWidget(self.hint)
         under.addWidget(self.fit_button)
+        # how it goes with the dust. It keeps its place, so that the picture does not jump
+        self.clean_text = QLabel(objectName="strip")
+        self.clean_bar = QProgressBar(textVisible=False)
+        self.clean_bar.setFixedWidth(160)
+        self.clean_bar.setStyleSheet("min-height: 12px; max-height: 12px;")
+        self.clean_strip = QWidget(objectName="strip")
+        self.clean_strip.setAttribute(Qt.WA_StyledBackground)
+        policy = self.clean_strip.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.clean_strip.setSizePolicy(policy)
+        self.clean_strip.setFixedHeight(42)
+        row = QHBoxLayout(self.clean_strip)
+        row.setContentsMargins(14, 0, 14, 0)
+        row.addWidget(self.clean_text, 1)
+        row.addWidget(self.clean_bar)
         left = QVBoxLayout()
         left.setSpacing(8)
+        left.addWidget(self.clean_strip)
         left.addWidget(self.preview, 1)
         left.addWidget(tools)
 
@@ -383,7 +391,6 @@ class Window(QWidget):
 
     # ---- start page ----
     def show_start(self):
-        self.not_kept()
         self.pages.setCurrentIndex(0)
         self.result = self.path = None
         self.status.setText("Ser etter skanneren …")
@@ -437,7 +444,11 @@ class Window(QWidget):
         self.show_step(self.report_page)
 
     def report(self, wrong):
-        """Pack the report on another thread, because a large scan takes a while."""
+        """Pack the report when the infrared is there too."""
+        self.when_idle(lambda: self.make_report(wrong))
+
+    def make_report(self, wrong):
+        """On another thread, because a large scan takes a while."""
         if self.reporting and self.reporting.is_alive():
             return
         result, changes = self.result, (self.light, self.turns, self.mirror, self.original)
@@ -512,7 +523,7 @@ class Window(QWidget):
         self.step_changed()
         if page is self.picture_page:
             name = "keep" if self.sides.currentWidget() is self.keep_side else "twice"
-        self.step_name = name or {self.scanning_page: "scanning", self.ask_page: "ask"}.get(page, "")
+        self.step_name = name or ("scanning" if page is self.scanning_page else "")
         self.pages.setCurrentIndex(1)
         self.steps.setCurrentWidget(page)
         self.top.setVisible(boxes or self.step_name in SCREENS)
@@ -520,10 +531,8 @@ class Window(QWidget):
         self.count.setVisible(boxes)
         self.row_bar.setVisible(boxes)
         self.count.setText("Negativer" if self.negative else "Lysbilder")
-        last = page is self.ask_page and not self.scanning      # no picture is next
-        self.row_bar.show_row(self.row, 0 if last else self.slot, self.length)
-        if page is not self.ask_page:
-            self.setFocus()     # so that Enter and space do not press a button by accident
+        self.row_bar.show_row(self.row, self.slot, self.length)
+        self.setFocus()     # so that Enter and space do not press a button by accident
         self.screen_changed()
 
     def begin(self, negative, switched=False):
@@ -537,7 +546,7 @@ class Window(QWidget):
             self.show_step(self.talk_page, boxes=False)
             return
         self.negative = negative
-        self.library.refresh()      # the names and places for the questions
+        self.long_slides = False     # slides in the cassette with six places
         self.looks = {}
         self.new_row()
         self.show_move(switched)
@@ -546,7 +555,6 @@ class Window(QWidget):
         self.old_looks = list(self.looks.values())
         self.saved, self.row, self.looks = [], {}, {}
         self.slot, self.length = 1, 4
-        self.not_kept()
         self.mirror = False
         self.result = self.path = None
         self.reset_changes()
@@ -555,9 +563,9 @@ class Window(QWidget):
         """Ask for the cassette to be moved to the next picture, or put in."""
         n = self.slot
         first = n == 1
-        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative)
+        self.cassette.show_move("insert" if first else "move", self.row, n, self.length, self.negative, self.long_slides)
         what = "filmen" if self.negative else "lysbildene"
-        change = f"Bytt til kassetten for {'negativer' if self.negative else 'lysbilder'}. " if switched else ""
+        change = "" if not switched else "Bytt til kassetten for negativer. " if self.negative else "Sett lysbildene i kassetten. "
         can_go_back = self.result is not None and self.result_slot == n - 1
         self.move_page.fill(
             "Skyv kassetten inn til bilde 1" if first else f"Flytt kassetten til bilde {n}",
@@ -571,7 +579,6 @@ class Window(QWidget):
 
     def back_to_picture(self):
         """Look at the last picture again, after it was kept or skipped."""
-        self.not_kept()
         if self.slot not in self.row:
             self.slot -= 1
         self.row.pop(self.slot, None)
@@ -591,38 +598,80 @@ class Window(QWidget):
         self.scanning_title.setText(f"Skanner bilde {self.slot}")
         self.message.setText("Gjør klar skanneren. La kassetten stå i ro.")
         self.cancel_button.setEnabled(True)
+        self.cancel_button.show()
         self.bar.setRange(0, 0)
-        if self.pending:
-            self.ask_page.show_scan(f"Skanner bilde {self.slot}. La kassetten stå i ro.")
-            self.show_questions()
-        else:
-            self.show_step(self.scanning_page)
+        self.show_step(self.scanning_page)
         self.ask_scan.emit(self.negative, self.clean.isChecked(), self.large.isChecked())
 
     def stop_scan(self):
         self.cancel_button.setEnabled(False)
-        self.ask_page.scan_text.setText("Avbryter …")
-        self.ask_page.scan_stop.setEnabled(False)
         self.message.setText("Avbryter …")
         self.worker.cancel.set()
 
     def on_progress(self, percent):
         if self.worker.cancel.is_set():
             return
-        self.bar.setRange(0, 100)
-        self.bar.setValue(percent)
-        self.message.setText("La kassetten stå i ro." if percent < 100 else "Lager bildet …")
-        if self.asking:
-            self.ask_page.show_scan(f"Skanner bilde {self.slot}. La kassetten stå i ro.", percent)
+        for bar in (self.bar, self.clean_bar):
+            bar.setRange(0, 100)
+            bar.setValue(percent)
+        if not self.cleaning:
+            self.message.setText("La kassetten stå i ro." if percent < 100 else "Lager bildet …")
 
-    def on_finished(self, result, dpi):
+    def on_finished(self, result, dpi, infrared):
+        """The picture is here. With infrared, the scanner goes on with it, and the cassette must not be moved yet."""
         self.scanning = False
+        self.cleaning = infrared
         self.result, self.result_slot, self.dpi = result, self.slot, dpi
         self.reset_changes()
         self.look = imaging.small_grey(result.picture)
-        self.save_first()       # at once, also when the questions are not finished
-        self.when_answered(f"Bilde {self.slot} er ferdig skannet og venter på deg. Ta den tiden du trenger.",
-                           self.show_new_scan)
+        self.show_cleaning("Fjerner støv og riper. La kassetten stå i ro." if infrared else "", running=True)
+        self.save_first()
+        self.show_new_scan()
+
+    # ---- the dust, while he looks at the picture ----
+    def show_cleaning(self, text, running=False):
+        self.clean_text.setText(text)
+        self.clean_strip.setVisible(bool(text))
+        self.clean_bar.setVisible(running)
+        self.clean_bar.setRange(0, 0)
+
+    def on_cleaned(self, result, problem):
+        """Put the picture without dust in place of the first one. What he has changed is kept."""
+        self.cleaning = False
+        then, self.then = self.then, None
+        if result and self.result:
+            self.result = result
+            self.show_cleaning("Støv og riper er fjernet.")
+            self.show_picture(keep=True)
+            if self.path and not self.discarded:
+                self.save_timer.stop()
+                self.save()
+        elif self.worker.cancel.is_set():       # seen only if he takes the picture back
+            self.show_cleaning("Støv og riper er ikke fjernet. Skann på nytt hvis du vil ha det med.")
+        else:
+            self.show_cleaning("Støv og riper ble ikke fjernet.")
+            title, text = "Støv og riper ble ikke fjernet", f"Bildet er lagret likevel. {problem}"
+            if then:
+                self.talk_page.fill(title, text, go=("Gå videre", then), scan=False)
+                self.show_step(self.talk_page)
+                return
+            self.say(problem)
+        if then:
+            then()
+
+    def when_idle(self, action):
+        """Do it when the scanner is finished with the picture, which may be now."""
+        if not self.cleaning:
+            action()
+            return
+        self.then = action
+        stopping = self.worker.cancel.is_set()
+        self.scanning_title.setText("Skanneren stopper" if stopping else "Fjerner støv og riper")
+        self.message.setText("Vent litt. La kassetten stå i ro.")
+        self.cancel_button.hide()
+        if stopping:
+            self.bar.setRange(0, 0)
+        self.show_step(self.scanning_page)
 
     def save_first(self):
         try:
@@ -653,7 +702,8 @@ class Window(QWidget):
 
     def leave_unsaved(self):
         self.result = None
-        self.finish_row() if self.saved else self.show_start()
+        self.worker.cancel.set()
+        self.when_idle(self.finish_row if self.saved else self.show_start)
 
     def on_cancelled(self):        # not a lambda: that would run on the thread of the scanner
         self.on_stopped("Skanningen er avbrutt")
@@ -661,10 +711,6 @@ class Window(QWidget):
     def on_stopped(self, text):
         """The scan did not give a picture."""
         self.scanning = False
-        self.when_answered(f"Bilde {self.slot} ble ikke skannet. Det tar vi etter spørsmålene.",
-                           lambda: self.show_stopped(text))
-
-    def show_stopped(self, text):
         title, _, more = text.partition("\n")
         self.talk_page.fill(title.rstrip("."), more, go=(f"Skann bilde {self.slot} på nytt", self.scan),
                             left=("Avslutt", self.finish_row if self.saved else self.show_start))
@@ -691,7 +737,7 @@ class Window(QWidget):
         """The same picture was scanned twice. Remove this one, and ask for the cassette to be moved."""
         if self.discard():
             self.result = self.path = None
-            self.show_move()
+            self.when_idle(self.show_move)
         else:
             self.show_keep()
             self.say("Bildet ble ikke forkastet. Er det åpent i et annet program?")
@@ -713,15 +759,19 @@ class Window(QWidget):
         self.fit_button.setVisible(zoomed and (self.keep_button.isHidden() or self.width() >= 1060))
 
     def keep(self):
-        """Keep the picture. The questions about it come while the next one is scanned."""
+        """Keep the picture, and go on when it is without dust."""
         self.save_pending()
+        self.when_idle(self.kept)
+
+    def kept(self):
         if self.unsaved or not self.path.exists():      # the last change is not in the file
             if not self.save():
+                note = self.note.text()
+                self.show_keep()
+                self.say(note)
                 return
         self.saved.append(self.path)
-        picture = self.result.original if self.original else self.result.picture
-        self.pending = self.path, self.small_picture(picture, 1000)
-        self.row[self.slot] = self.small_picture(picture, 400)
+        self.row[self.slot] = self.small_picture(self.result.original if self.original else self.result.picture, 400)
         self.next_picture()
 
     def small_picture(self, picture, side):
@@ -729,58 +779,6 @@ class Window(QWidget):
         small = imaging.adjust(picture[::step, ::step], self.light, self.turns, self.mirror)
         h, w, _ = small.shape
         return QPixmap.fromImage(QImage(small.data, w, h, 3 * w, QImage.Format_RGB888))
-
-    # ---- the questions about the picture that was kept last ----
-    def show_questions(self):
-        self.asking = True
-        self.ask_page.start(self.pending[1], can_go_back=not self.scanning)
-        self.show_step(self.ask_page)
-
-    def before_questions(self):
-        """Back from the first question, when nothing is being scanned."""
-        self.asking = False
-        if self.slot not in self.row:
-            self.show_move()
-        elif self.negative:
-            self.show_full()
-        else:
-            self.back_to_picture()
-
-    def save_answers(self, answers):
-        """True if they are in the file now."""
-        return not (answers and self.library.update([self.pending[0]], **answers))
-
-    def answered(self):
-        """Save the answers, and go on to what has been waiting."""
-        answers = self.ask_page.answers
-        saved = self.save_answers(answers)
-        if not saved and self.ask_page.error.isHidden():
-            self.ask_page.say("Svarene ble ikke lagret. Er bildet åpent i et annet program? Prøv igjen.")
-            return          # the second time, go on without them
-        self.ask_page.last = dict(answers)
-        self.ask_page.forget()
-        self.pending, self.asking = None, False
-        then, self.waiting = self.waiting, None
-        if then:
-            then()
-        elif self.scanning:
-            self.show_step(self.scanning_page)
-        else:
-            self.show_new(not saved)
-
-    def when_answered(self, text, action):
-        """Do something about the scan now, or after the questions, so that they are not interrupted."""
-        if self.asking:
-            self.waiting = action
-            self.ask_page.show_scan(text, running=False)
-        else:
-            action()
-
-    def not_kept(self):
-        """Nothing to ask about after all."""
-        self.pending = self.waiting = None
-        self.asking = False
-        self.ask_page.forget()
 
     def drop(self):
         if self.discard():
@@ -790,7 +788,8 @@ class Window(QWidget):
         n = self.slot
         more = f"Gå videre til bilde {n + 1}" if n < self.length else "Gå videre"
         self.talk_page.fill(f"Bilde {n} er forkastet", "Hva vil du gjøre nå?",
-                            go=(f"Skann bilde {n} på nytt", self.scan), other=(more, self.skip),
+                            go=(f"Skann bilde {n} på nytt", lambda: self.when_idle(self.scan)),
+                            other=(more, lambda: self.when_idle(self.skip)),
                             left=("Angre, hent bildet tilbake", self.take_back), icon="undo")
         self.show_step(self.talk_page, name="discarded")
 
@@ -886,6 +885,9 @@ class Window(QWidget):
             return False
         self.history.append(self.state())
         self.discarded = True
+        if self.cleaning:       # no need to look for dust on it
+            self.worker.cancel.set()
+            self.show_cleaning("Støv og riper er ikke fjernet.")
         return True
 
     def undo(self):
@@ -960,24 +962,24 @@ class Window(QWidget):
     def longer(self):
         self.length += 1
         self.slot = self.length
+        self.long_slides = not self.negative
         self.show_move()
 
     def finish_row(self):
-        """The questions about the last picture come at once, because nothing is scanned after it."""
         self.save_pending()
-        if self.pending:
-            self.ask_page.show_scan("")
-            self.show_questions()
-        else:
-            self.show_new()
+        self.show_new()
 
-    def show_new(self, failed=False):
+    def show_new(self):
         n = self.slot if self.slot in self.row else max(1, self.slot - 1)     # where the cassette is now
-        self.cassette.show_move("new", self.row, n, self.length, self.negative)
+        self.cassette.show_move("new", self.row, n, self.length, self.negative, self.long_slides)
+        # Negatives were asked about this before the row was finished. Slides are mostly four at a time,
+        # so there it is only a button, and not one more question.
+        more = not self.negative and self.slot == self.length < 6 and self.slot in self.looks
         what = ("Raden er lagret. Sett inn neste rad" if self.negative else "Bildene er lagret. Sett inn nye lysbilder"
                 ) if self.saved else "Sett inn neste rad" if self.negative else "Sett inn nye lysbilder"
         self.move_page.fill(
-            what, "Noen bilder ble ikke merket. Du kan merke dem senere under «Finn bilder»." if failed else "",
+            what,
+            other=(f"Gå videre til bilde {n + 1} i samme kassett", self.longer) if more else None,
             go=(f"{'Ny rad er' if self.negative else 'Nye bilder er'} satt inn. Skann bilde 1", self.scan_new),
             left=(f"Bytt til {'lysbilder' if self.negative else 'negativer'}",
                   lambda: self.begin(not self.negative, switched=True)),
@@ -1011,8 +1013,6 @@ class Window(QWidget):
 
     def closeEvent(self, event):
         self.save_pending()
-        if self.asking and self.pending:
-            self.save_answers(self.ask_page.so_far())
         if self.pages.currentWidget() is self.tag_page:
             self.tag_page.save()
         self.find_page.leave()

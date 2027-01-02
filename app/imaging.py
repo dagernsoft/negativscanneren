@@ -454,6 +454,7 @@ class Result(NamedTuple):
     original: np.ndarray    # the whole scan, neither cropped nor cleaned
     at: tuple               # (y, x) of the finished picture inside the original
     raw: object = None      # the scan it was made from, for a report. Never mirrored.
+    grey: bool = False      # black-and-white film
 
 
 def develop(scan, negative):
@@ -461,8 +462,13 @@ def develop(scan, negative):
     return develop_both(scan, negative).picture
 
 
-def develop_both(scan, negative):
-    """Make the finished picture, and the original with the same light and colours."""
+def develop_both(scan, negative, clean=None):
+    """Make the finished picture, and the original with the same light and colours.
+
+    clean is if dust is removed. If it is not given, that depends on whether there is an infrared scan.
+    Light, colours and frame are the same either way.
+    """
+    clean = scan.ir is not None if clean is None else clean
     top, bottom, left, right = find_frame(scan.rgb, negative)
     original = to_picture(scan.rgb[top:bottom, left:right], negative, scan.rgb)
     picture = original[top:bottom, left:right]
@@ -473,10 +479,11 @@ def develop_both(scan, negative):
     picture = np.ascontiguousarray(picture)
     y, x = top + t, left + l
     log.info("Frame %s, trimmed %s", (top, bottom, left, right), (t, b, l, r))
-    if ir is not None:      # dust removal is chosen
-        ir = ir[top:bottom, left:right][t:b, l:r]
-        dust = holes = np.zeros(ir.shape, np.uint8)
-        if not is_silver_film(rgb, ir):
+    if clean:
+        dust = holes = np.zeros(picture.shape[:2], np.uint8)
+        if ir is not None:
+            ir = ir[top:bottom, left:right][t:b, l:r]
+        if ir is not None and not is_silver_film(rgb, ir):
             # On a negative dust turns out white, on a slide dark.
             specks = dark_specks(255 - picture if negative else picture)
             dust |= infrared_dust(ir, rgb, specks, picture if negative else None)
@@ -494,9 +501,10 @@ def develop_both(scan, negative):
             if is_black_and_white(picture, rgb, negative):
                 dust |= long_scratches(picture) | dust_by_eye(picture)
         picture = fill(picture, dust, negative, holes)
-    if is_black_and_white(picture, rgb, negative):
+    grey = is_black_and_white(picture, rgb, negative)
+    if grey:
         picture, original = to_grey(picture), to_grey(original)
-    return Result(picture, original, (y, x), scan)
+    return Result(picture, original, (y, x), scan, grey)
 
 
 def to_grey(picture):
@@ -507,7 +515,7 @@ def unmirror(result):
     """Turn a result from the older scanner the right way round."""
     y, x = result.at
     x = result.original.shape[1] - x - result.picture.shape[1]
-    return Result(result.picture[:, ::-1].copy(), result.original[:, ::-1].copy(), (y, x), result.raw)
+    return result._replace(picture=result.picture[:, ::-1].copy(), original=result.original[:, ::-1].copy(), at=(y, x))
 
 
 def small_grey(picture):

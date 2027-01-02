@@ -15,7 +15,7 @@ def shot(n): q.processEvents(); w.grab().save(str(out/f"rep_{n}.png"))
 def find(page,text): return next(x for x in page.findChildren(QPushButton) if x.text().strip()==text)
 t=w.talk_page; title=lambda:t.title.text(); P=lambda:w.steps.currentWidget()
 # the real path through the worker, with the simulated scanner: the raw scan follows the result
-until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); w.move_page.go.click(); until(lambda:not w.scanning)
+until(lambda:w.kind_buttons[0].isEnabled()); w.kind_buttons[0].click(); w.move_page.go.click(); until(lambda:w.result and not w.cleaning)
 assert P() is w.picture_page and w.result.raw.rgb.dtype==np.uint16, title(); print("raw",w.result.raw.rgb.shape,w.result.raw.ir is not None)
 # a known scan, to compare each value afterwards
 rng=np.random.default_rng(1); rgb=rng.integers(2000,60000,(40,60,3),np.uint16).repeat(20,0).repeat(20,1); ir=rng.integers(40000,60000,rgb.shape[:2],np.uint16)
@@ -48,7 +48,7 @@ w.show_keep(); copy=R.shutil.copyfile
 def deny(*a): raise PermissionError("no")
 R.shutil.copyfile=deny; time.sleep(1.1); report("Uskarpt"); assert title()=="Rapporten er lagret på denne PC-en" and len(left())==1; R.shutil.copyfile=copy; t.go.click()
 # no room: said so, and the picture is still there to keep
-png=R.png; R.png=deny; time.sleep(1.1); report("Noe annet"); assert title()=="Rapporten ble ikke laget"; R.png=png; t.go.click(); w.yes_button.click(); assert P() is w.move_page and w.pending
+png=R.png; R.png=deny; time.sleep(1.1); report("Noe annet"); assert title()=="Rapporten ble ikke laget"; R.png=png; t.go.click(); w.yes_button.click(); assert P() is w.move_page
 # closing in the middle of a report finishes it
 w.back_to_picture(); n=len([x for x in there() if x.suffix==".zip"]); time.sleep(1.1); find(w.keep_side,"Meld fra om bildet").click(); find(w.report_page,"Hopp over").click(); w.close(); assert len([x for x in there() if x.suffix==".zip"])==n+2 and not [x for x in left() if x.suffix==".zip"]
 print("ALL OK")

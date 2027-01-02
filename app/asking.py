@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The questions about a picture that was kept. They are asked while the next one is scanned."""
+"""The questions about a picture, one at a time. Not in use since 2.12, where nothing is asked while scanning."""
 from datetime import date
 
 from PySide6.QtCore import QRectF, QStringListModel, Qt, Signal

@@ -1,4 +1,4 @@
 {
- "update": "{\"app\": \"negativscanneren\", \"version\": \"2.9\", \"size\": 132730, \"sha256\": \"861079f06540dbcfa02372a8611324a59f70b956fac12f2a76adbfa70817208a\", \"news\": \"Nytt: Mørke lysbilder får riktig svart, og rammen rundt dem skjæres bort.\"}",
- "signature": "LPAl/Uq74NyTD5XFpI8niAd7su7TfiyKk/BxcSYN+M24ltHT997wsGkNc6Bcij48ZlFK0dpgnnzvWwAvwyQXDA=="
+ "update": "{\"app\": \"negativscanneren\", \"version\": \"2.12\", \"size\": 133458, \"sha256\": \"74c1c047b743c10bbdd6063b6761ee7cfd3ecba569fdddd6207164263526bd59\", \"news\": \"Nytt: Bildet vises dobbelt så fort, og du får ingen spørsmål mens du skanner.\"}",
+ "signature": "40eFR4anGzYpntPWPr+S+fBXd1/OXy6ac+lWYxb68Ehd9PWAHwmx1hSRymlbEZQR2z6dU97ZvdxJBMUNfbOTBA=="
 }

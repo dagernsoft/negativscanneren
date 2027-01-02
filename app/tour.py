@@ -45,14 +45,15 @@ SCREENS = {
         Step(lambda w: None, "Velkommen!", "Jeg viser deg hva du kan gjøre her, én ting om gangen.\n"
              "Trykk «Neste» når du har lest.", only="first"),
         Step(lambda w: None, "Programmet er oppdatert", "Jeg viser deg hva som er nytt, én ting om gangen.\n"
-             "Trykk «Neste» når du har lest.", only="news", since="2.8"),
+             "Trykk «Neste» når du har lest.", only="news", since="2.12"),
         Step(lambda w: w.kind_buttons, "Her starter du", "Velg «Negativer» eller «Lysbilder», etter hva du skal skanne."),
         Step(lambda w: w.clean, "Fjern støv og riper", "Gir penere bilder, men hvert bilde tar lengre tid. "
              "La den være på til vanlig."),
         Step(lambda w: w.large, "Ekstra store bilder", "For bilder som skal trykkes stort. Til vanlig trenger du den ikke."),
         Step(lambda w: w.find_button, "Finn bilder", "Her ser du alle bildene du har skannet. Du kan søke i dem, "
-             "slette dem og lage bøker av dem.", "2.7",
-             "Inne i «Finn bilder» kan du nå se bildene store, slette dem og lage bøker av dem."),
+             "slette dem og lage bøker av dem.", "2.12",
+             "Nå får du ingen spørsmål mens du skanner. Vil du skrive hvem, hvor og når, gjør du det her, "
+             "når det passer deg."),
         Step(lambda w: w.version_button, "Versjon", "Virker en ny versjon dårlig, kan du gå tilbake til den forrige her."),
         Step(lambda w: w.start_help, "Hjelp", "Lurer du på noe, trykker du her. Da viser jeg deg rundt igjen. "
              "Knappen finnes på de fleste skjermene.", "2.8"),
@@ -79,6 +80,8 @@ SCREENS = {
         Step(lambda w: w.cancel_button, "Avbryt", "Stopper skanningen. Du kan skanne bildet på nytt etterpå."),
     ],
     "keep": [
+        Step(lambda w: w.clean_strip, "Støv og riper", "Bildet kommer fram først. Så fjerner skanneren støv og riper, "
+             "mens du ser på det. La kassetten stå i ro så lenge.", "2.12"),
         Step(lambda w: w.preview, "Her er bildet", "Det er allerede justert og lagret. Rull med musen for å se det nærmere."),
         Step(lambda w: w.yes_button, "Behold", "Er du fornøyd med bildet, går du videre her."),
         Step(lambda w: w.discard_button, "Forkast", "Legger bildet i papirkurven. Du kan angre, eller skanne det på nytt."),
@@ -91,19 +94,6 @@ SCREENS = {
     "twice": [
         Step(lambda w: w.twice_go, "Ikke flyttet?", "Ble kassetten stående, trykker du her. Da blir ikke bildet lagret to ganger."),
         Step(lambda w: w.twice_new, "Nytt bilde likevel?", "Er det et nytt bilde som bare ligner, trykker du her."),
-    ],
-    "ask": [
-        Step(lambda w: w.ask_page.photo, "Bildet du nettopp beholdt", "Spørsmålene handler om dette bildet. "
-             "Svarene gjør det lett å finne igjen.", "2.6"),
-        Step(lambda w: w.ask_page.strip, "Skanneren jobber imens", "Ta den tiden du trenger. "
-             "Er skanningen ferdig først, venter det nye bildet på deg.", "2.6"),
-        Step(lambda w: w.ask_page.same, "Samme som forrige", "Gir det samme svaret som på bildet før.", "2.6"),
-        Step(lambda w: w.ask_page.buttons, "Svar du har brukt før", "Passer et av dem, er det nok å trykke på det.", "2.6"),
-        Step(lambda w: (w.ask_page.typing, w.ask_page.text), "Skriv selv", "Her kan du skrive svaret med egne ord.", "2.6"),
-        Step(lambda w: w.ask_page.go, "Videre", "Når du har svart, går du videre her.", "2.6"),
-        Step(lambda w: (w.ask_page.nobody, w.ask_page.unknown), "Vet du ikke?", "Det er helt greit. "
-             "Trykk her, så kommer neste spørsmål.", "2.6"),
-        Step(lambda w: w.ask_page.back, "Tilbake", "Her kan du rette på det forrige svaret.", "2.6"),
     ],
     "discarded": [
         Step(lambda w: w.talk_page.go, "Skann på nytt", "Prøver det samme bildet en gang til. La kassetten stå."),
@@ -118,6 +108,8 @@ SCREENS = {
     "new": [
         Step(lambda w: w.cassette, "Bytt i kassetten", "Tegningen viser hvordan du tar kassetten ut, bytter og setter den inn igjen."),
         Step(lambda w: w.move_page.go, "Fortsett", "Når du har byttet, skanner du videre her."),
+        Step(lambda w: w.move_page.other, "Flere enn fire lysbilder?", "Ligger det flere lysbilder i kassetten, trykker du her. "
+             "Ellers bruker du den grønne knappen.", "2.10"),
         Step(lambda w: w.move_page.left, "Negativer eller lysbilder", "Her bytter du mellom negativer og lysbilder."),
         Step(lambda w: w.move_page.right, "Ferdig for i dag?", "Da trykker du her. Alt er allerede lagret."),
     ],
